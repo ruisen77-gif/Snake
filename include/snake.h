@@ -1,0 +1,36 @@
+#ifndef SNAKE_H
+#define SNAKE_H
+
+/* 蛇身节点 */
+typedef struct SnakeNode{
+    int x;
+    int y;
+    struct SnakeNode* next;
+    struct SnakeNode* prev;
+} SnakeNode;
+
+/* 蛇的数据结构 */
+typedef struct {
+    SnakeNode *head; // 蛇头
+    SnakeNode *tail; // 蛇尾
+    int lenght;      //当前长度
+    int direction;   //当前方向 
+} Snake;
+
+/* 移动方向 */
+enum Direction {
+    UP,
+    DOWN,
+    LEFT,
+    RIGHT
+};
+
+/* 函数声明 */
+void InitSnake(Snake *snake);
+void FreeSnake(Snake *snake);
+void MoveSnake(Snake *snake);
+void GrowSnake(Snake *snake);
+void ChangeDirection(Snake *snake, int newDirection);
+int CheckSelfCollision(Snake *snake);
+
+#endif
