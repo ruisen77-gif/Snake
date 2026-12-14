@@ -1,8 +1,8 @@
-#include <snake.h>
-#include <food.h>
-#include <map.h>
-#include <config.h>
-#include <game.h>
+#include "snake.h"
+#include "food.h"
+#include "map.h"
+#include "config.h"
+#include "game.h"
 #include <stdlib.h>
 
 //游戏初始化
