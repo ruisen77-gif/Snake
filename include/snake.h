@@ -13,7 +13,7 @@ typedef struct SnakeNode{
 typedef struct {
     SnakeNode *head; // 蛇头
     SnakeNode *tail; // 蛇尾
-    int lenght;      //当前长度
+    int length;      //当前长度
     int direction;   //当前方向 
 } Snake;
 
