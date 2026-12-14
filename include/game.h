@@ -1,8 +1,9 @@
 #ifndef GAME_H
 #define GAME_H
 
-#include <snake.h>
-#include <food.h>
+#include "snake.h"
+#include "food.h"
+
 
 //游戏的全部状态
     typedef enum {
