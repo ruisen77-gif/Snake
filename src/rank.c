@@ -17,7 +17,7 @@ static void RankSort(RankTable *rt)//冒泡排序
 {
     for (int i = 0;i < rt->valid_num - 1;i++)
     {
-        for (int j = 0; rt->valid_num - i - 1;j++)
+        for (int j = 0; j < rt->valid_num - i - 1;j++)
         {
             if (rt->data[j].score < rt->data[j+1].score)
             {
@@ -44,7 +44,7 @@ void RankAdd(RankTable *rt,const char *player_name,int score)//新增游戏成�
     {   //榜单已满，只有超过最后一名才替换
         if (score > rt->data[RANK_MAX-1].score)
         {
-            strncpy(rt->data[rt->valid_num].name,player_name,NAME_LEN -1);
+            strncpy(rt->data[rt->valid_num - 1].name,player_name,NAME_LEN -1);
             rt->data[RANK_MAX-1].name[NAME_LEN-1] = '\0';
             rt->data[RANK_MAX-1].score = score;
         }
@@ -65,6 +65,7 @@ void RankLoad(RankTable *rt,const char *filename)//加载排行榜数据
     if (fread(&rt->valid_num,sizeof(int),1,fp) != 1)
     {
         RankInit(rt);
+        fclose(fp);
         return ;
     }
     //读取全部榜单数据
