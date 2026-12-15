@@ -28,9 +28,9 @@ enum Direction {
 /* 函数声明 */
 void InitSnake(Snake *snake);
 void FreeSnake(Snake *snake);
-void MoveSnake(Snake *snake);
-void GrowSnake(Snake *snake);
+int MoveSnake(Snake *snake, int grow);
 void ChangeDirection(Snake *snake, int newDirection);
 int CheckSelfCollision(Snake *snake);
+int CheckWallCollision(Snake *snake);
 
 #endif
