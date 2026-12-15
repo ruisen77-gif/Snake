@@ -1,0 +1,16 @@
+#ifndef INPUT_H
+#define INPUT_H
+    //用枚举统一标识所有输入按键
+    typedef enum 
+    {
+        INPUT_NONE,      //没有任何按键按下
+        INPUT_UP,        //方向向上
+        INPUT_DOWN,      //方向向下
+        INPUT_LEFT,      //方向向左
+        INPUT_RIGHT,     //方向向右
+        INPUT_PAUSE,     //空格键，暂停/继续游戏
+        INPUT_EXIT,      //ESC键，退出游戏
+    }  InputKey;
+
+    InputKey GetInput(void);
+#endif
