@@ -2,6 +2,7 @@
 #include "input.h"
 #include <stdio.h>
 #include <stdlib.h>
+#include "console.h"
 
 static int g_confirmed = 0;     //是否按下了确认
 
@@ -15,7 +16,7 @@ void MenuInit(MenuState *State)
  //绘制菜单
 void MenuRender(MenuState State)
 {
-    system("cls");            // 清屏（Windows）
+    ClearScreen();            // 清屏（Windows）
 
     printf("=====================================\n");
     printf("           SNAKE EVOLUTION           \n");
