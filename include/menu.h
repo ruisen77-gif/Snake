@@ -13,5 +13,7 @@ typedef enum
 void MenuInit(MenuState *State);                        //初始化菜单
 void MenuRender(MenuState State);                       //绘制菜单
 void MenuHandleInput(MenuState *State,InputKey key);    //输入处理菜单
+int MenuIsConfirmed(void);                              //是否按下了确认
+void MenuClearConfirmed(void);                          //清空确认标志
 
 #endif
