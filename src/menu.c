@@ -1,22 +1,42 @@
+#include <windows.h>
 #include "menu.h"
 #include "input.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include "console.h"
 
+static int menuDrawn = 0;
 static int g_confirmed = 0;     //是否按下了确认
 
  //初始化菜单
 void MenuInit(MenuState *State)
 {
     *State = MENU_START;    
+    menuDrawn = 0;
     g_confirmed = 0;
 }              
 
  //绘制菜单
 void MenuRender(MenuState State)
 {
-    ClearScreen();            // 清屏（Windows）
+    /* 菜单文字不变，只更新第 9 列的三个指示符，坐标从 0 开始。 */
+    if (menuDrawn)
+    {
+        CHAR_INFO marks[3] = {0};
+        for (int i = 0; i < 3; ++i)
+        {
+            marks[i].Char.UnicodeChar = (State == (MenuState)i) ? '>' : ' ';
+            marks[i].Attributes = FOREGROUND_RED | FOREGROUND_GREEN | FOREGROUND_BLUE;
+        }
+        COORD size = {1, 3}, origin = {0, 0};
+        SMALL_RECT rect = {8, 4, 8, 6};
+        if (WriteConsoleOutputW(GetStdHandle(STD_OUTPUT_HANDLE), marks,
+                                size, origin, &rect) && rect.Bottom == 6 && rect.Right == 8)
+            return;
+    }
+
+    /* 进入菜单或局部写入失败时才完整绘制。 */
+    ClearScreen();
 
     printf("=====================================\n");
     printf("           SNAKE EVOLUTION           \n");
@@ -32,6 +52,8 @@ void MenuRender(MenuState State)
 
     printf("\n=====================================\n");
     printf("  ↑↓ 选择   ENTER 确认   ESC 退出\n");
+    fflush(stdout);
+    menuDrawn = 1;
 }         
 
 //输入处理菜单
