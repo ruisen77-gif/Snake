@@ -70,10 +70,10 @@ void RenderGame(const Game *game)
 
             // 都不是，输出空地
             printf(EMPTY_CHAR);       
-        // 一行绘制完成，换行
-        printf("\n");
     }
-
+    // 一行绘制完成，换行
+    printf("\n");
+    }
     // 打印底部提示信息：分数 + 游戏状态
     printf("Score: %d\n", game->score);
     if (game->state == STATE_PLAYING)
@@ -81,5 +81,4 @@ void RenderGame(const Game *game)
     else if (game->state == STATE_PAUSED)
         printf("Paused");
     printf("\n");
-}
 }

@@ -1,6 +1,5 @@
 #include "snake.h"
 #include "food.h"
-#include "map.h"
 #include "config.h"
 #include "game.h"
 #include <stdlib.h>
@@ -26,39 +25,19 @@ void UpdateGame(Game *game)
 {
    int nx,ny;
    int eat;
-   if (game == NULL || game->state != STATE_PLAYING)
+   if (game == NULL || game->state != STATE_PLAYING || game->snake.head == NULL)
    return ;
 
-   //先按当前方向算出蛇头下一步坐标，判断是不是食物
-   nx = game->snake.head->x;
-   ny = game->snake.head->y;
-   switch (game->snake.direction)
-   {
-    case UP:
-    ny--;
-    break;
-
-    case DOWN:
-    ny++;
-    break;
-
-    case LEFT:
-    nx--;
-    break;;
-
-    case RIGHT:
-    nx++;
-    break;
-
-    default:
-    break;
-   }
-   //判断蛇头下一步会不会吃到食物
-   eat = (nx == game->food.x && ny == game->food.y);
-
-   //移动蛇，grow传预判结果
-   //吃到食物，grow长一格，没吃到，grow=0，正常移动
-   //MoveSnake 内部已做撞墙、自撞检测，失败返回0
+    //算下一步坐标
+    if (!GetNextPosition(&game->snake,&nx,&ny))
+    {
+        return ;
+    }
+    //判断蛇头下一步会不会吃到食物
+    eat = (nx == game->food.x && ny == game->food.y);
+    //移动蛇，grow传预判结果
+    //吃到食物，grow长一格，没吃到，grow=0，正常移动
+    //MoveSnake 内部已做撞墙、自撞检测，失败返回0
    if (!MoveSnake(&game->snake,eat))
    {
         Gameover(game);
@@ -84,6 +63,7 @@ void UpdateGame(Game *game)
     Gameover(game);
    }
 } 
+}
 
 //游戏暂停/继续切换
 void PauseGame(Game *game)      
@@ -93,7 +73,7 @@ void PauseGame(Game *game)
         return ;
     }
 
-    if (game->state = STATE_PLAYING)
+    if (game->state == STATE_PLAYING)
     {
         game->state = STATE_PAUSED;
     }
