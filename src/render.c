@@ -4,16 +4,26 @@
 #include "food.h"
 #include <stdio.h>
 #include <stdlib.h>
+#include <windows.h>
+
+// 控制台颜色设置，原来只有 map.c 里有，这里搬一份
+static void SetRenderColor(WORD color)
+{
+    HANDLE hConsole = GetStdHandle(STD_OUTPUT_HANDLE);
+    SetConsoleTextAttribute(hConsole, color);
+}
 
 void RenderGame(const Game *game)
 {
-    // 清空控制台，刷新画面（Windows 环境）
+    if (game == NULL)
+        return ;
+
+    // 无论什么状态，先清屏
     system("cls");
 
-    // 如果游戏结束，单独处理结束画面
+    // 游戏结束：只打 GAME OVER
     if (game->state == STATE_GAMEOVER)
     {
-        // 垂直居中
         for (int y = 0; y < MAP_HEIGHT / 2; y++)
         {
             printf("\n");
@@ -27,54 +37,88 @@ void RenderGame(const Game *game)
         return;
     }
 
-    // 游戏正常运行，绘制地图
-    for (int y = 0; y < MAP_HEIGHT; y++)
+    // 合并原 DrawMap 的带边框 + 彩色画面
+    char map[MAP_HEIGHT][MAP_WIDTH];
+    int x, y;
+
+    // 1. 初始化空地
+    for (y = 0; y < MAP_HEIGHT; y++)
+        for (x = 0; x < MAP_WIDTH; x++)
+            map[y][x] = ' ';
+
+    // 2. 放蛇（'O' 蛇头，'o' 蛇身）
+    if (game->snake.head != NULL)
     {
-        for (int x = 0; x < MAP_WIDTH; x++)
+        const SnakeNode *cur = game->snake.head;
+        while (cur != NULL)
         {
-            // 判断当前位置是否是蛇头
-            // ★修改：先判 head 非空，防止蛇未初始化/已释放时访问空指针
-            if (game->snake.head != NULL &&
-                game->snake.head->x == x && game->snake.head->y == y)
+            if (cur->x >= 0 && cur->x < MAP_WIDTH &&
+                cur->y >= 0 && cur->y < MAP_HEIGHT)
             {
-                printf(SNAKE_HEAD);   // 宏值 "O"，与 map.c 一致
-                continue;
+                map[cur->y][cur->x] = (cur == game->snake.head) ? 'O' : 'o';
             }
+            cur = cur->next;
+        }
+    }
 
-            // 判断当前位置是否属于蛇身体
-            int isBody = 0;
-            // head 为空时 cur 直接置 NULL，不访问 head->next
-            // 从蛇头下一个节点开始遍历蛇链表
-            SnakeNode *cur = (game->snake.head != NULL) ? game->snake.head->next : NULL;
-            while (cur != NULL)
+    // 3. 放食物
+    if (game->food.x >= 0 && game->food.x < MAP_WIDTH &&
+        game->food.y >= 0 && game->food.y < MAP_HEIGHT)
+    {
+        map[game->food.y][game->food.x] = '*';
+    }
+
+    // 4. 顶部边框
+    SetRenderColor(FOREGROUND_RED | FOREGROUND_GREEN | FOREGROUND_BLUE);
+    printf("\n+");
+    for (x = 0; x < MAP_WIDTH; x++)
+        printf("-");
+    printf("+\n");
+
+    // 5. 逐行输出（带颜色）
+    for (y = 0; y < MAP_HEIGHT; y++)
+    {
+        SetRenderColor(FOREGROUND_RED | FOREGROUND_GREEN |
+                       FOREGROUND_BLUE | FOREGROUND_INTENSITY);
+        printf("|");
+
+        for (x = 0; x < MAP_WIDTH; x++)
+        {
+            switch (map[y][x])
             {
-                if (cur->x == x && cur->y == y)
-                {
-                    isBody = 1;
+                case 'O':   // 蛇头：亮绿
+                    SetRenderColor(FOREGROUND_GREEN | FOREGROUND_INTENSITY);
+                    printf("O");
                     break;
-                }
-                cur = cur->next;
+                case 'o':   // 蛇身：普通绿
+                    SetRenderColor(FOREGROUND_GREEN);
+                    printf("o");
+                    break;
+                case '*':   // 食物：亮红
+                    SetRenderColor(FOREGROUND_RED | FOREGROUND_INTENSITY);
+                    printf("*");
+                    break;
+                default:    // 空地：白色
+                    SetRenderColor(FOREGROUND_RED | FOREGROUND_GREEN |
+                                   FOREGROUND_BLUE);
+                    printf(" ");
+                    break;
             }
-            if (isBody)
-            {
-                printf(SNAKE_BODY);   
-                continue;
-            }
+        }
 
-            // 判断当前位置是否是食物
-            if (game->food.x == x && game->food.y == y)
-            {
-                printf(FOOD_CHAR);    
-                continue;
-            }
+        SetRenderColor(FOREGROUND_RED | FOREGROUND_GREEN |
+                       FOREGROUND_BLUE | FOREGROUND_INTENSITY);
+        printf("|\n");
+    }
 
-            // 都不是，输出空地
-            printf(EMPTY_CHAR);       
-    }
-    // 一行绘制完成，换行
-    printf("\n");
-    }
-    // 打印底部提示信息：分数 + 游戏状态
+    // 6. 底部边框
+    printf("+");
+    for (x = 0; x < MAP_WIDTH; x++)
+        printf("-");
+    printf("+\n");
+
+    // 7. 底部提示：分数 + 状态
+    SetRenderColor(FOREGROUND_RED | FOREGROUND_GREEN | FOREGROUND_BLUE);
     printf("Score: %d\n", game->score);
     if (game->state == STATE_PLAYING)
         printf("Playing");

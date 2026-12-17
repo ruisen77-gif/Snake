@@ -11,6 +11,14 @@ void InitGame(Game *game)
     return ;
 
     InitSnake(&game->snake);                //初始化蛇
+    if (game->snake.head == NULL)           //内存不足，初始化失败，直接 mark GAMEOVER 让 main 处理
+    {
+    game->state = STATE_GAMEOVER;
+    game->score = 0;
+    game->speed = INITIAL_SPEED;
+    game->difficulty = 1;
+    return ;
+    }
     GenerateFood(&game->food,&game->snake); //生成食物
 
     //统一配置参数
