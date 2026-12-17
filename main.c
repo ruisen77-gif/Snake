@@ -89,7 +89,6 @@ static InputKey WaitForChoice(void)
 static void DrawFrame(const Game *game)
 {
     RenderGame(game);
-    printf("Length: %d   SPACE: Pause/Resume   ESC: Menu\n", game->snake.length);
     fflush(stdout);
 }
 
@@ -97,6 +96,7 @@ static void DrawFrame(const Game *game)
 static void PlayRound(Game *game)
 {
     int turned = 0;
+    ClearScreen();  /* 进入新一局时清除菜单，移动时直接覆盖画面 */
     DrawFrame(game);
     DWORD lastMove = GetTickCount();
     while (game->state == STATE_PLAYING || game->state == STATE_PAUSED)
