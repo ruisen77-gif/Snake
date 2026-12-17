@@ -28,6 +28,8 @@ enum Direction {
 /* 函数声明 */
 void InitSnake(Snake *snake);
 void FreeSnake(Snake *snake);
+/* 计算蛇头下一步的坐标，不实际移动蛇 */
+int GetNextPosition(const Snake *snake, int *nextX, int *nextY);
 int MoveSnake(Snake *snake, int grow);
 void ChangeDirection(Snake *snake, int newDirection);
 int CheckSelfCollision(Snake *snake);
