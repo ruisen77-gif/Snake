@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <windows.h>
+#include "console.h"
 
 // 控制台颜色设置，原来只有 map.c 里有，这里搬一份
 static void SetRenderColor(WORD color)
@@ -19,7 +20,7 @@ void RenderGame(const Game *game)
         return ;
 
     // 无论什么状态，先清屏
-    system("cls");
+    ClearScreen();
 
     // 游戏结束：只打 GAME OVER
     if (game->state == STATE_GAMEOVER)
