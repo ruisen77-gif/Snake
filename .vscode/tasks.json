@@ -1,0 +1,40 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Build Snake",
+      "type": "process",
+      "command": "gcc",
+      "args": [
+        "-std=c11",
+        "-Wall",
+        "-Wextra",
+        "-g",
+        "-Iinclude",
+        "main.c",
+        "src/console.c",
+        "src/food.c",
+        "src/game.c",
+        "src/input.c",
+        "src/map.c",
+        "src/menu.c",
+        "src/rank.c",
+        "src/render.c",
+        "src/snake.c",
+        "-o",
+        "Snake.exe",
+        "-luser32"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "problemMatcher": [
+        "$gcc"
+      ],
+      "group": {
+        "kind": "build",
+        "isDefault": true
+      }
+    }
+  ]
+}
