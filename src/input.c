@@ -31,6 +31,10 @@ InputKey GetInput(void)
     {
         return INPUT_PAUSE;
     }
+    if (IsKeyPressed(VK_RETURN))
+    {
+        return INPUT_CONFIRM;   
+    }
     if (IsKeyPressed(VK_ESCAPE))
     {
         return INPUT_EXIT;

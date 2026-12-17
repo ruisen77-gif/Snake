@@ -9,7 +9,8 @@
         INPUT_LEFT,      //方向向左
         INPUT_RIGHT,     //方向向右
         INPUT_PAUSE,     //空格键，暂停/继续游戏
-        INPUT_EXIT,      //ESC键，退出游戏
+        INPUT_CONFIRM ,  //回车键，确认选择或新增
+        INPUT_EXIT       //ESC键，退出游戏
     }  InputKey;
 
     InputKey GetInput(void);
