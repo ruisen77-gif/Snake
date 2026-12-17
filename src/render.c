@@ -1,129 +1,86 @@
-#include "render.h"
-#include "config.h"
-#include "snake.h"
-#include "food.h"
 #include <stdio.h>
-#include <stdlib.h>
 #include <windows.h>
+#include "config.h"
+#include "render.h"
 #include "console.h"
 
-// 控制台颜色设置，原来只有 map.c 里有，这里搬一份
-static void SetRenderColor(WORD color)
+#define CELL_WIDTH 2
+#define WIDTH (MAP_WIDTH * CELL_WIDTH + 2)
+#define HEIGHT (MAP_HEIGHT + 4)
+#define WHITE_TEXT (FOREGROUND_RED | FOREGROUND_GREEN | FOREGROUND_BLUE)
+
+/* 缓冲区先填空格，旧蛇尾和较长的状态文字都会被覆盖。 */
+static void PutText(CHAR_INFO *row, const char *text)
 {
-    HANDLE hConsole = GetStdHandle(STD_OUTPUT_HANDLE);
-    SetConsoleTextAttribute(hConsole, color);
+    for (int x = 0; x < WIDTH && text[x]; ++x)
+        row[x].Char.UnicodeChar = (WCHAR)text[x];
+}
+
+/* 一个逻辑格占两列，左侧边框占一列。 */
+static void DrawCell(CHAR_INFO frame[][WIDTH], int x, int y, unsigned short color)
+{
+    if (x < 0 || x >= MAP_WIDTH || y < 0 || y >= MAP_HEIGHT)
+        return;
+    int left = 1 + x * CELL_WIDTH;
+    for (int i = 0; i < CELL_WIDTH; ++i)
+    {
+        frame[y + 1][left + i].Char.UnicodeChar = ' ';
+        frame[y + 1][left + i].Attributes = color;
+    }
 }
 
 void RenderGame(const Game *game)
 {
-    if (game == NULL)
-        return ;
-
-    // 无论什么状态，先清屏
-    ClearScreen();
-
-    // 游戏结束：只打 GAME OVER
+    if (!game)
+        return;
     if (game->state == STATE_GAMEOVER)
     {
-        for (int y = 0; y < MAP_HEIGHT / 2; y++)
-        {
-            printf("\n");
-        }
-        int offset = (MAP_WIDTH - 9) / 2;
-        for (int i = 0; i < offset; i++)
-        {
-            printf(" ");
-        }
-        printf("GAME OVER\n");
+        ClearScreen();
+        printf("\n%*sGAME OVER\n", (WIDTH - 9) / 2, "");
         return;
     }
 
-    // 合并原 DrawMap 的带边框 + 彩色画面
-    char map[MAP_HEIGHT][MAP_WIDTH];
-    int x, y;
-
-    // 1. 初始化空地
-    for (y = 0; y < MAP_HEIGHT; y++)
-        for (x = 0; x < MAP_WIDTH; x++)
-            map[y][x] = ' ';
-
-    // 2. 放蛇（'O' 蛇头，'o' 蛇身）
-    if (game->snake.head != NULL)
+    CHAR_INFO frame[HEIGHT][WIDTH];
+    for (int y = 0; y < HEIGHT; ++y)
     {
-        const SnakeNode *cur = game->snake.head;
-        while (cur != NULL)
+        for (int x = 0; x < WIDTH; ++x)
         {
-            if (cur->x >= 0 && cur->x < MAP_WIDTH &&
-                cur->y >= 0 && cur->y < MAP_HEIGHT)
-            {
-                map[cur->y][cur->x] = (cur == game->snake.head) ? 'O' : 'o';
-            }
-            cur = cur->next;
+            int side = x == 0 || x == WIDTH - 1;
+            WCHAR ch = ' ';
+            if (y == 0 || y == MAP_HEIGHT + 1)
+                ch = side ? '+' : '-';
+            else if (side && y <= MAP_HEIGHT)
+                ch = '|';
+            frame[y][x].Char.UnicodeChar = ch;
+            frame[y][x].Attributes = WHITE_TEXT;
         }
     }
 
-    // 3. 放食物
-    if (game->food.x >= 0 && game->food.x < MAP_WIDTH &&
-        game->food.y >= 0 && game->food.y < MAP_HEIGHT)
+    DrawCell(frame, game->food.x, game->food.y,
+             BACKGROUND_RED | BACKGROUND_INTENSITY);
+    for (const SnakeNode *p = game->snake.head; p; p = p->next)
     {
-        map[game->food.y][game->food.x] = '*';
+        int head = p == game->snake.head;
+        DrawCell(frame, p->x, p->y,
+                 BACKGROUND_GREEN | (head ? BACKGROUND_INTENSITY : 0));
     }
 
-    // 4. 顶部边框
-    SetRenderColor(FOREGROUND_RED | FOREGROUND_GREEN | FOREGROUND_BLUE);
-    printf("\n+");
-    for (x = 0; x < MAP_WIDTH; x++)
-        printf("-");
-    printf("+\n");
+    char status[80];
+    snprintf(status, sizeof status, "Score: %d  Length: %d  %s",
+             game->score, game->snake.length,
+             game->state == STATE_PAUSED ? "Paused" : "Playing");
+    PutText(frame[HEIGHT-2], status);
+    PutText(frame[HEIGHT-1], "SPACE: Pause/Resume   ESC: Menu");
 
-    // 5. 逐行输出（带颜色）
-    for (y = 0; y < MAP_HEIGHT; y++)
+    /* 一次写入地图、颜色和提示，不移动光标，不触发换行滚屏。 */
+    COORD size = {WIDTH, HEIGHT}, origin = {0, 0};
+    SMALL_RECT rect = {0, 0, WIDTH-1, HEIGHT-1};
+    if (!WriteConsoleOutputW(GetStdHandle(STD_OUTPUT_HANDLE),
+                             &frame[0][0], size, origin, &rect))
     {
-        SetRenderColor(FOREGROUND_RED | FOREGROUND_GREEN |
-                       FOREGROUND_BLUE | FOREGROUND_INTENSITY);
-        printf("|");
-
-        for (x = 0; x < MAP_WIDTH; x++)
-        {
-            switch (map[y][x])
-            {
-                case 'O':   // 蛇头：亮绿
-                    SetRenderColor(FOREGROUND_GREEN | FOREGROUND_INTENSITY);
-                    printf("O");
-                    break;
-                case 'o':   // 蛇身：普通绿
-                    SetRenderColor(FOREGROUND_GREEN);
-                    printf("o");
-                    break;
-                case '*':   // 食物：亮红
-                    SetRenderColor(FOREGROUND_RED | FOREGROUND_INTENSITY);
-                    printf("*");
-                    break;
-                default:    // 空地：白色
-                    SetRenderColor(FOREGROUND_RED | FOREGROUND_GREEN |
-                                   FOREGROUND_BLUE);
-                    printf(" ");
-                    break;
-            }
-        }
-
-        SetRenderColor(FOREGROUND_RED | FOREGROUND_GREEN |
-                       FOREGROUND_BLUE | FOREGROUND_INTENSITY);
-        printf("|\n");
+        static int warned = 0;
+        if (!warned)
+            fprintf(stderr, "Console write failed (%lu)\n", (unsigned long)GetLastError());
+        warned = 1;
     }
-
-    // 6. 底部边框
-    printf("+");
-    for (x = 0; x < MAP_WIDTH; x++)
-        printf("-");
-    printf("+\n");
-
-    // 7. 底部提示：分数 + 状态
-    SetRenderColor(FOREGROUND_RED | FOREGROUND_GREEN | FOREGROUND_BLUE);
-    printf("Score: %d\n", game->score);
-    if (game->state == STATE_PLAYING)
-        printf("Playing");
-    else if (game->state == STATE_PAUSED)
-        printf("Paused");
-    printf("\n");
 }
