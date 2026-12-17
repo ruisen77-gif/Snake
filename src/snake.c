@@ -115,14 +115,60 @@ static void InsertHead(Snake *snake, int x, int y) {
     snake->length++;
 }
 
+/*
+ * 功能：计算蛇头下一步的位置
+ *
+ * 参数：
+ * snake：当前蛇身信息，只读取，不修改
+ * nextX：用于保存下一步横坐标
+ * nextY：用于保存下一步纵坐标
+ *
+ * 返回值：
+ * 1：计算成功
+ * 0：参数无效或方向异常
+ */
+int GetNextPosition(const Snake *snake, int *nextX, int *nextY) {
+    /* 检查指针是否合法，防止访问空指针 */
+    if (snake == NULL || snake->head == NULL ||
+        nextX == NULL || nextY == NULL) {
+        return 0;
+    }
+
+    /* 获取当前蛇头坐标 */
+    *nextX = snake->head->x;
+    *nextY = snake->head->y;
+
+    /* 根据当前移动方向计算下一步坐标 */
+    switch (snake->direction) {
+        case UP:
+            (*nextY)--;  // 向上移动，纵坐标减1
+            break;
+
+        case DOWN:
+            (*nextY)++;  // 向下移动，纵坐标加1
+            break;
+
+        case LEFT:
+            (*nextX)--;  // 向左移动，横坐标减1
+            break;
+
+        case RIGHT:
+            (*nextX)++;  // 向右移动，横坐标加1
+            break;
+
+        default:
+            return 0;    // 移动方向异常
+    }
+
+    return 1;
+}
 
 /*
- * 移动蛇
+ * 功能：安全移动蛇
  * grow = 0：普通移动
- * grow = 1：吃到食物
+ * grow = 1：吃到食物，蛇身增长
  *
- * 返回 1：移动成功
- * 返回 0：碰撞或内存分配失败
+ * 返回1表示移动成功，返回0表示移动失败
  */
 int MoveSnake(Snake *snake, int grow)
 {
@@ -131,71 +177,48 @@ int MoveSnake(Snake *snake, int grow)
     int oldLength;
     SnakeNode *current;
 
-    if (snake == NULL || snake->head == NULL)
+    /* 调用独立函数，计算下一步蛇头坐标 */
+    if(!GetNextPosition(snake, &newX, &newY)) {
         return 0;
-
-    /* 计算下一步蛇头坐标 */
-    newX = snake->head->x;
-    newY = snake->head->y;
-
-    switch (snake->direction)
-    {
-        case UP:
-            newY--;
-            break;
-
-        case DOWN:
-            newY++;
-            break;
-
-        case LEFT:
-            newX--;
-            break;
-
-        case RIGHT:
-            newX++;
-            break;
-
-        default:
-            return 0;
     }
-
-    /* 检查是否撞墙 */
+    
+    /* 检查下一步是否撞墙 */
     if (newX < 0 || newX >= MAP_WIDTH ||
-        newY < 0 || newY >= MAP_HEIGHT)
-    {
+        newY < 0 || newY >= MAP_HEIGHT) {
         return 0;
     }
-
+    
     /* 检查是否撞到自己的身体 */
     current = snake->head;
 
-    while (current != NULL)
-    {
+    while (current != NULL) {
         /* 普通移动时，旧蛇尾会离开原位置 */
         if (!grow && current == snake->tail)
         {
             break;
         }
-
-        if (current->x == newX && current->y == newY)
-        {
+        
+        /* 下一步坐标与蛇身重合，发生碰撞 */
+        if (current->x == newX && current->y == newY) {
             return 0;
         }
 
         current = current->next;
     }
 
-    /* 插入新的蛇头 */
+    /* 保存原长度，用于判断头插操作是否成功 */
     oldLength = snake->length;
 
+    /* 在链表头部插入新的蛇头 */
     InsertHead(snake, newX, newY);
 
-    /* 检查内存分配是否成功 */
+    /* 防止内存申请失败后误删蛇尾 */
     if (snake->length == oldLength)
+    {
         return 0;
+    }
 
-    /* 普通移动才删除蛇尾 */
+    /* 普通移动删除蛇尾，增长时保留蛇尾 */
     if (!grow)
     {
         RemoveTail(snake);
