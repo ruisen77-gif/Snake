@@ -13,5 +13,5 @@
         INPUT_EXIT       //ESC键，退出游戏
     }  InputKey;
 
-    InputKey GetInput(void);
+InputKey GetInput(void);
 #endif

@@ -8,6 +8,9 @@
 //游戏初始化
 void InitGame(Game *game)     
 {
+    if (game == NULL)
+    return ;
+
     InitSnake(&game->snake);                //初始化蛇
     GenerateFood(&game->food,&game->snake); //生成食物
 
@@ -21,53 +24,100 @@ void InitGame(Game *game)
 //游戏的每帧更新
 void UpdateGame(Game *game) 
 {
-    if (game->state != STATE_PLAYING)
-    {
-        return;
-    }
-    //1蛇向前一步
-    MoveSnake(&game->snake);
-    //取出蛇头坐标
-    int snakeHeadX = game->snake.head->x;
-    int snakeHeadY = game->snake.head->y;
+   int nx,ny;
+   int eat;
+   if (game == NULL || game->state != STATE_PLAYING)
+   return ;
 
-    //2碰撞检测:撞墙或者撞到自己
-    int hitWall = CheckWallCollision(snakeHeadX,snakeHeadY);
-    int hitSelf = CheckSelfollision(&game->snake);
-    if (hitWall || hitSelf)
-    {
+   //先按当前方向算出蛇头下一步坐标，判断是不是食物
+   nx = game->snake.head->x;
+   ny = game->snake.head->y;
+   switch (game->snake.direction)
+   {
+    case UP:
+    ny--;
+    break;
+
+    case DOWN:
+    ny++;
+    break;
+
+    case LEFT:
+    nx--;
+    break;;
+
+    case RIGHT:
+    nx++;
+    break;
+
+    default:
+    break;
+   }
+   //判断蛇头下一步会不会吃到食物
+   eat = (nx == game->food.x && ny == game->food.y);
+
+   //移动蛇，grow传预判结果
+   //吃到食物，grow长一格，没吃到，grow=0，正常移动
+   //MoveSnake 内部已做撞墙、自撞检测，失败返回0
+   if (!MoveSnake(&game->snake,eat))
+   {
         Gameover(game);
-        return;
-    }
+        return ;
+   }
 
-    //3判断吃到食物
-    if (snakeHeadX == game->food.x && snakeHeadY == game->food.y)
+   //吃到食物
+   if (eat)
+   {
+    game->score += 10;
+    //加速
+    if (game->speed > MIN_SPEED)
     {
-        GrowSnake(&game->snake);
-        game->score += 10;
-    }
+        game->speed -= SPEED_UP_STEP;
+        if (game->speed < MIN_SPEED)
+        {
+            game->speed = MIN_SPEED;
+        }
+   }
+   //重新生成食物，地图没有空位就结束
+   if (!GenerateFood(&game->food,&game->snake))
+   {
+    Gameover(game);
+   }
 } 
 
 //游戏暂停/继续切换
 void PauseGame(Game *game)      
 {
-    if (game->state == STATE_PLAYING)
+    if (game == NULL)
+    {
+        return ;
+    }
+
+    if (game->state = STATE_PLAYING)
     {
         game->state = STATE_PAUSED;
     }
     else if (game->state == STATE_PAUSED)
     {
-        game->state == STATE_PLAYING;
+        game->state = STATE_PLAYING;
     }
 }
 //游戏重新开始
 void RestartGame(Game *game)
 {
-    FreeSnake(&game->snake);
+    if (game == NULL)
+    {
+        return ;
+    }
+    FreeSnake(&game->snake);    //先释放旧链表
     InitGame(game);
 }
 //游戏结束
 void Gameover(Game *game)          
 {
+    if (game == NULL)
+    {
+        return ;
+    }
     game->state = STATE_GAMEOVER;
 }

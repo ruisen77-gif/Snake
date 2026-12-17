@@ -4,6 +4,10 @@
 #include "snake.h"
 #include "food.h"
 
+#define SNAKE_HEAD "0"
+#define SNAKE_BODY "O"
+#define FOOD_CHAR "*"
+#define EMPTY_CHAR " "
 
 //游戏的全部状态
     typedef enum {
@@ -24,9 +28,9 @@
         int difficulty;     //难度
     }Game;
 
-    void InitGame(Game *game);          //游戏初始化
-    void UpdateGame(Game *game);        //游戏的每帧更新
-    void PauseGame(Game *game);         //游戏暂停
-    void RestartGame(Game *game);       //游戏重新开始
-    void Gameover(Game *game);          //游戏结束
+void InitGame(Game *game);          //游戏初始化
+void UpdateGame(Game *game);        //游戏的每帧更新
+void PauseGame(Game *game);         //游戏暂停
+void RestartGame(Game *game);       //游戏重新开始
+void Gameover(Game *game);          //游戏结束
 #endif

@@ -58,10 +58,12 @@ void MenuHandleInput(MenuState *State,InputKey key)
         {
             *State = (MenuState) (*State+1);
         }
+        break;
 
         case INPUT_CONFIRM:
         g_confirmed = 1;
-
+        break;
+        
         case INPUT_EXIT:
         *State = MENU_EXIT;
         g_confirmed = 1;

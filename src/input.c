@@ -9,7 +9,8 @@ static int IsKeyPressed(int vkCode)
     return (GetAsyncKeyState(vkCode) & 0x8000) ? 1 : 0;
 }
 
-InputKey GetInput(void)
+//读取按键状态
+static InputKey ReadKey(void)
 {
     if (IsKeyPressed(VK_UP))
     {
@@ -41,4 +42,18 @@ InputKey GetInput(void)
     }
     // 没有任何按键按下
     return INPUT_NONE;
+}
+
+//获取按键输入：只在按键刚按下那一瞬间返回一次（为了防止暂停、确认这类按键被连续触发）
+InputKey GetInput(void)
+{
+    static InputKey last = INPUT_NONE;  //上次的按键状态
+    InputKey now = ReadKey();           //现在读取到的按键
+    InputKey ret = INPUT_NONE;          //准备返回的结果，默认没按键
+    if (now != last)
+    {
+        ret = now;
+    }
+    last = now;                         //更新上一次状态，供下次参考
+    return ret;
 }
