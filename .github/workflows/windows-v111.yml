@@ -1,0 +1,54 @@
+name: Build Snake v1.1.1 Windows x64
+on:
+  push:
+    branches: [build/windows-v1.1.1]
+    paths: [.github/workflows/windows-v111.yml]
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 6302626dedccb6ae78a2e02d15da7147b12e64bc
+          persist-credentials: false
+      - name: Compile and verify x64
+        shell: bash
+        run: |
+          set -eu
+          gcc -dumpmachine | grep x86_64
+          gcc -std=c11 -Wall -Wextra -O2 -s -static -Iinclude main.c src/*.c -o Snake-v1.1.1-Windows-x64.exe -luser32
+          objdump -f Snake-v1.1.1-Windows-x64.exe | grep pei-x86-64
+          sha256sum Snake-v1.1.1-Windows-x64.exe
+      - name: Test console fallback and single launch
+        shell: pwsh
+        run: |
+          $exe = (Resolve-Path 'Snake-v1.1.1-Windows-x64.exe').Path
+          $first = Start-Process -FilePath $exe -RedirectStandardOutput startup.log -PassThru
+          try {
+            if (!$first.WaitForExit(10000) -or $first.ExitCode -ne 0) { throw 'Launcher failed' }
+            Start-Sleep -Seconds 2
+            $games = @(Get-CimInstance Win32_Process -Filter "Name='Snake-v1.1.1-Windows-x64.exe'" | Where-Object ExecutablePath -eq $exe)
+            if ($games.Count -ne 1 -or $games[0].CommandLine -notmatch '--snake-hosted') { throw 'Expected one hosted game' }
+            $hostProcess = Get-Process -Id $games[0].ParentProcessId
+            if ($hostProcess.Name -ne 'conhost') { throw 'Wrong host' }
+            Write-Output 'One game running under conhost'
+          } finally {
+            Get-Process -Name 'Snake-v1.1.1-Windows-x64' -ErrorAction SilentlyContinue | Where-Object Path -eq $exe | Stop-Process -Force
+          }
+      - name: Publish verified executable
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          file=Snake-v1.1.1-Windows-x64.exe
+          gh release create v1.1.1 "$file" --target 6302626dedccb6ae78a2e02d15da7147b12e64bc --title "Snake v1.1.1 · 修复双击启动时的缩放问题" --notes "Windows 64 位用户请下载 Snake-v1.1.1-Windows-x64.exe，直接双击运行，无需 Run.bat。
+
+          当初始缩放失败时，游戏会尝试用 Windows 传统控制台重新启动一次。若仍无法缩放，请使用终端自带的缩放功能。
+
+          在菜单或游戏中，F2 缩小，F3 放大，F4 自动适配。窗口最大化时请先还原。"
+          gh release download v1.1.1 -p "$file" -D verify
+          cmp "$file" "verify/$file"
