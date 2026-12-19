@@ -72,18 +72,21 @@ static MenuState ChooseMenu(void)
     MenuState selection;
     MenuInit(&selection);
     MenuRender(selection);
+    DisplayChanged();
     while (!MenuIsConfirmed())
     {
         fflush(stdout);
         Sleep(10);
         MenuState old = selection;
         InputKey key = GetInput();
-        if (HandleZoom(key))
+        int zoom = HandleZoom(key);
+        if (DisplayChanged() || zoom)
         {
             MenuState unused;
             MenuInit(&unused); /* 清除菜单局部绘制缓存，保留当前选项 */
             MenuRender(selection);
-            continue;
+            DisplayChanged();
+            if (zoom) continue;
         }
         MenuHandleInput(&selection, key);
         if (old != selection && !MenuIsConfirmed())

@@ -1,8 +1,7 @@
 #include <windows.h>
 #include "menu.h"
 #include "input.h"
-#include <stdio.h>
-#include <stdlib.h>
+#include <wchar.h>
 #include "console.h"
 
 static int menuDrawn = 0;
@@ -16,46 +15,76 @@ void MenuInit(MenuState *State)
     g_confirmed = 0;
 }              
 
- //绘制菜单
+/* 按控制台显示列居中。菜单中的汉字占两列，ASCII 占一列。 */
+static void CenterLine(HANDLE out, SMALL_RECT view, int y, const wchar_t *line)
+{
+    int width = view.Right - view.Left + 1;
+    int cells = 0, count = 0;
+    if (y > view.Bottom) return;
+    if (y == view.Bottom) --width; /* 防止写满最后一行触发滚屏 */
+    while (line[count])
+    {
+        int step = line[count] >= 0x4e00 ? 2 : 1;
+        if (cells + step > width) break;
+        cells += step;
+        ++count;
+    }
+    COORD pos = {(SHORT)(view.Left + (width - cells) / 2), (SHORT)y};
+    DWORD written;
+    if (count && SetConsoleCursorPosition(out, pos))
+        WriteConsoleW(out, line, count, &written, NULL);
+}
+
 void MenuRender(MenuState State)
 {
-    /* 菜单文字不变，只更新第 9 列的三个指示符，坐标从 0 开始。 */
+    static COORD marker;
+    HANDLE out = GetStdHandle(STD_OUTPUT_HANDLE);
+    DWORD written;
+    /* 上下移动时只改箭头，不清屏。 */
     if (menuDrawn)
     {
-        CHAR_INFO marks[3] = {0};
-        for (int i = 0; i < 3; ++i)
+        int i;
+        for (i = 0; i < 3; ++i)
         {
-            marks[i].Char.UnicodeChar = (State == (MenuState)i) ? '>' : ' ';
-            marks[i].Attributes = FOREGROUND_RED | FOREGROUND_GREEN | FOREGROUND_BLUE;
+            COORD pos = {marker.X, (SHORT)(marker.Y + i)};
+            if (!WriteConsoleOutputCharacterW(out, State == (MenuState)i ? L">" : L" ",
+                                              1, pos, &written) || written != 1)
+                break;
         }
-        COORD size = {1, 3}, origin = {0, 0};
-        SMALL_RECT rect = {8, 4, 8, 6};
-        if (WriteConsoleOutputW(GetStdHandle(STD_OUTPUT_HANDLE), marks,
-                                size, origin, &rect) && rect.Bottom == 6 && rect.Right == 8)
-            return;
+        if (i == 3) return;
     }
 
-    /* 进入菜单或局部写入失败时才完整绘制。 */
+    menuDrawn = 0;
     ClearScreen();
+    CONSOLE_SCREEN_BUFFER_INFO info;
+    if (!GetConsoleScreenBufferInfo(out, &info)) return;
+    SMALL_RECT view = info.srWindow;
+    int width = view.Right - view.Left + 1;
+    int height = view.Bottom - view.Top + 1;
+    int top = view.Top + (height > 11 ? (height - 11) / 2 : 0);
+    const wchar_t *bar = L"=====================================";
+    const wchar_t *options[] = {L"开始游戏", L"查看排行榜", L"退出游戏"};
+    CenterLine(out, view, top, bar);
+    CenterLine(out, view, top + 1, L"SNAKE EVOLUTION");
+    CenterLine(out, view, top + 2, bar);
+    for (int i = 0; i < 3; ++i)
+        CenterLine(out, view, top + 4 + i, options[i]);
+    CenterLine(out, view, top + 8, bar);
+    CenterLine(out, view, top + 9, L"↑↓ 选择   ENTER 确认   ESC 退出");
+    wchar_t hint[80];
+    if (MultiByteToWideChar(CP_UTF8, 0, DisplayHint(), -1, hint, 80))
+        CenterLine(out, view, top + 10, hint);
 
-    printf("=====================================\n");
-    printf("           SNAKE EVOLUTION           \n");
-    printf("=====================================\n");
-    printf("\n");
-
-    const char *options[] = {"开始游戏", "查看排行榜", "退出游戏"};
-    for (int i = 0; i < 3; i++)
+    /* 最长选项宽 10 列，箭头与文字间隔两列。 */
+    if (width >= 2 && height >= 7)
     {
-        // 当前高亮项前面打 >
-        printf("        %c  %s\n", (State == (MenuState)i) ? '>' : ' ', options[i]);
+        marker.X = (SHORT)(view.Left + (width >= 16 ? (width - 16) / 2 : 0));
+        marker.Y = (SHORT)(top + 4);
+        COORD pos = {marker.X, (SHORT)(marker.Y + State)};
+        menuDrawn = WriteConsoleOutputCharacterW(out, L">", 1, pos, &written)
+                    && written == 1;
     }
-
-    printf("\n=====================================\n");
-    printf("  ↑↓ 选择   ENTER 确认   ESC 退出\n");
-    puts(DisplayHint());
-    fflush(stdout);
-    menuDrawn = 1;
-}         
+}
 
 //输入处理菜单
 void MenuHandleInput(MenuState *State,InputKey key)
