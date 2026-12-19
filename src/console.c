@@ -128,7 +128,12 @@ int ScaleDisplay(int step)
     monitor.cbSize = sizeof monitor;
     if (!enabled) return 0;
     hint = "Zoom unavailable";
-    if (!ReadDisplay(&before) || IsZoomed(window) ||
+    if (IsZoomed(window))
+    {
+        hint = "Restore window to zoom";
+        return 1;
+    }
+    if (!ReadDisplay(&before) ||
         !GetMonitorInfo(MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST), &monitor))
         return 1;
     RECT work = monitor.rcWork;
@@ -172,7 +177,7 @@ int ScaleDisplay(int step)
     return 1;
 }
 
-void InitDisplay(void)
+int InitDisplay(void)
 {
     output = GetStdHandle(STD_OUTPUT_HANDLE);
     window = GetConsoleWindow();
@@ -181,6 +186,7 @@ void InitDisplay(void)
     enabled = GetConsoleProcessList(&pid, 1) == 1 && window && IsWindowVisible(window) && ReadDisplay(&original)
            && original.font.dwFontSize.X > 0 && original.font.dwFontSize.Y > 0;
     ScaleDisplay(0);
+    return enabled && changed;
 }
 
 int DisplayChanged(void)

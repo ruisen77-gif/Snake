@@ -22,7 +22,7 @@ void HideCursor(void);
 void RestoreConsoleCursor(void);
 
 /* 初始化自适应显示 */
-void InitDisplay(void);
+int InitDisplay(void);  /* 自动缩放成功返回 1 */
 
 /* 恢复原来的显示设置 */
 void RestoreDisplay(void);

@@ -5,6 +5,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <time.h>
+#include <string.h>
+#include <wchar.h>
 #include <windows.h>  // 提供 Sleep() 等 Windows API
 
 #include "config.h"
@@ -197,8 +199,41 @@ static void RunGame(RankTable *ranks)
     FreeSnake(&game.snake);
 }
 
-int main(void)
+/* 仅尝试一次。使用系统目录和宽字符路径，兼容中文及空格。 */
+static int StartConsoleHost(void)
 {
+    wchar_t host[MAX_PATH], exe[32768], command[32768];
+    UINT n = GetSystemDirectoryW(host, MAX_PATH);
+    if (!n || n + wcslen(L"\\conhost.exe") >= MAX_PATH)
+        return 0;
+    wcscat(host, L"\\conhost.exe");
+    DWORD length = GetModuleFileNameW(NULL, exe, 32768);
+    if (!length || length >= 32768)
+        return 0;
+    int count = swprintf(command, 32768, L"\"%ls\" \"%ls\" --snake-hosted", host, exe);
+    if (count < 0 || count >= 32768)
+        return 0;
+
+    STARTUPINFOW startup = {0};
+    PROCESS_INFORMATION process = {0};
+    startup.cb = sizeof startup;
+    if (!CreateProcessW(host, command, NULL, NULL, FALSE, CREATE_NEW_CONSOLE,
+                        NULL, NULL, &startup, &process))
+        return 0;
+    CloseHandle(process.hThread);
+    /* 宿主立即退出时保留原窗口，避免游戏无法启动。 */
+    DWORD result = WaitForSingleObject(process.hProcess, 500);
+    CloseHandle(process.hProcess);
+    return result != WAIT_OBJECT_0;
+}
+
+int main(int argc, char **argv)
+{
+    int hosted = argc > 1 && strcmp(argv[1], "--snake-hosted") == 0;
+    /* 在改动原终端编码、读取排行榜之前完成窗口切换。 */
+    if (!InitDisplay() && !hosted && StartConsoleHost())
+        return 0;
+
     RankTable ranks = {0};
     UINT oldPage = GetConsoleOutputCP();
     SetConsoleOutputCP(CP_UTF8);
@@ -209,7 +244,6 @@ int main(void)
     for (int i = 0; i < ranks.valid_num; ++i)
         ranks.data[i].name[NAME_LEN - 1] = '\0';
 
-    InitDisplay();
     HideCursor();
     for (;;)
     {
