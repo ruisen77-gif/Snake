@@ -57,6 +57,14 @@ static int HandleDirection(Snake *snake, InputKey key)
 #define RANK_FILE "rank.dat"
 
 /* 菜单只在选择改变时重绘。 */
+static int HandleZoom(InputKey key)
+{
+    if (key == INPUT_ZOOM_IN) return ScaleDisplay(1);
+    if (key == INPUT_ZOOM_OUT) return ScaleDisplay(-1);
+    if (key == INPUT_AUTO) return ScaleDisplay(0);
+    return 0;
+}
+
 static MenuState ChooseMenu(void)
 {
     MenuState selection;
@@ -67,7 +75,15 @@ static MenuState ChooseMenu(void)
         fflush(stdout);
         Sleep(10);
         MenuState old = selection;
-        MenuHandleInput(&selection, GetInput());
+        InputKey key = GetInput();
+        if (HandleZoom(key))
+        {
+            MenuState unused;
+            MenuInit(&unused); /* 清除菜单局部绘制缓存，保留当前选项 */
+            MenuRender(selection);
+            continue;
+        }
+        MenuHandleInput(&selection, key);
         if (old != selection && !MenuIsConfirmed())
             MenuRender(selection);
     }
@@ -96,13 +112,27 @@ static void DrawFrame(const Game *game)
 static void PlayRound(Game *game)
 {
     int turned = 0;
-    ClearScreen();  /* 进入新一局时清除菜单，移动时直接覆盖画面 */
+    /* 进入游戏时清除原有菜单 */
+    ClearScreen();
+    
+    /* 记录当前窗口尺寸，避免首次循环重复刷新 */
+    DisplayChanged();
+    
+    /* 绘制初始游戏画面 */
     DrawFrame(game);
+    
+    /* 记录上一次移动时间 */
     DWORD lastMove = GetTickCount();
     while (game->state == STATE_PLAYING || game->state == STATE_PAUSED)
     {
         Sleep(10);
         InputKey key = GetInput();
+        int zoom = HandleZoom(key);
+        if (DisplayChanged() || zoom)
+        {
+            ClearScreen();
+            DrawFrame(game);
+        }
         if (key == INPUT_EXIT)
         {
             game->state = STATE_MENU;
@@ -179,6 +209,7 @@ int main(void)
     for (int i = 0; i < ranks.valid_num; ++i)
         ranks.data[i].name[NAME_LEN - 1] = '\0';
 
+    InitDisplay();
     HideCursor();
     for (;;)
     {
@@ -196,6 +227,7 @@ int main(void)
         }
     }
     ClearScreen();
+    RestoreDisplay();
     RestoreConsoleCursor();
     if (oldPage != 0)
         SetConsoleOutputCP(oldPage);

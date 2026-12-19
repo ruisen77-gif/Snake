@@ -40,6 +40,9 @@ static InputKey ReadKey(void)
     {
         return INPUT_EXIT;
     }
+    if (IsKeyPressed(VK_F2)) return INPUT_ZOOM_OUT;
+    if (IsKeyPressed(VK_F3)) return INPUT_ZOOM_IN;
+    if (IsKeyPressed(VK_F4)) return INPUT_AUTO;
     // 没有任何按键按下
     return INPUT_NONE;
 }

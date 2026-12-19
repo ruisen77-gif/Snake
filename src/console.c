@@ -1,3 +1,6 @@
+#ifndef _WIN32_WINNT
+#define _WIN32_WINNT 0x0600
+#endif
 #include <windows.h>
 
 #include "console.h"
@@ -68,4 +71,138 @@ void RestoreConsoleCursor(void)
     cursorInfo.bVisible = TRUE;
 
     SetConsoleCursorInfo(hConsole, &cursorInfo);
+}
+
+/* 仅对可见的传统控制台修改字体。保留原始设置以便退出时还原。 */
+typedef struct {
+    CONSOLE_FONT_INFOEX font;
+    CONSOLE_SCREEN_BUFFER_INFO info;
+    RECT bounds;
+} Display;
+static Display original;
+static HWND window;
+static HANDLE output;
+static int enabled, changed;
+static const char *hint = "Use terminal zoom";
+const char *DisplayHint(void) { return hint; }
+
+static int ReadDisplay(Display *d)
+{
+    d->font.cbSize = sizeof d->font;
+    return GetCurrentConsoleFontEx(output, FALSE, &d->font)
+        && GetConsoleScreenBufferInfo(output, &d->info)
+        && GetWindowRect(window, &d->bounds);
+}
+
+/* 先缩小可视区域再调整缓冲区，避免窗口超过缓冲区。 */
+static int Layout(COORD size, SMALL_RECT view)
+{
+    CONSOLE_SCREEN_BUFFER_INFO info;
+    if (!GetConsoleScreenBufferInfo(output, &info)) return 0;
+    SMALL_RECT small = {0,0,info.srWindow.Right-info.srWindow.Left,
+                             info.srWindow.Bottom-info.srWindow.Top};
+    if (small.Right >= size.X) small.Right = size.X-1;
+    if (small.Bottom >= size.Y) small.Bottom = size.Y-1;
+    return SetConsoleWindowInfo(output, TRUE, &small)
+        && SetConsoleScreenBufferSize(output, size)
+        && SetConsoleWindowInfo(output, TRUE, &view);
+}
+
+static void Rollback(Display *d)
+{
+    SetCurrentConsoleFontEx(output, FALSE, &d->font);
+    Layout(d->info.dwSize, d->info.srWindow);
+    SetWindowPos(window, NULL, d->bounds.left, d->bounds.top, 0, 0,
+                 SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+}
+
+void RestoreDisplay(void)
+{
+    if (changed) Rollback(&original);
+}
+
+int ScaleDisplay(int step)
+{
+    Display before = {0}, after = {0};
+    MONITORINFO monitor = {0};
+    monitor.cbSize = sizeof monitor;
+    if (!enabled) return 0;
+    hint = "Zoom unavailable";
+    if (!ReadDisplay(&before) || IsZoomed(window) ||
+        !GetMonitorInfo(MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST), &monitor))
+        return 1;
+    RECT work = monitor.rcWork;
+    int w = work.right-work.left, h = work.bottom-work.top;
+    int cols = FRAME_COLS+4, rows = FRAME_ROWS+2;
+    int fx = original.font.dwFontSize.X, fy = original.font.dwFontSize.Y;
+    int target = before.font.dwFontSize.Y + step*2;
+    if (!step)
+    {
+        int byWidth = (int)(0.90*w*fy/(cols*fx));
+        int byHeight = (int)(0.85*h/rows);
+        target = byWidth < byHeight ? byWidth : byHeight;
+        if (target > 120) target = 120;
+    }
+    hint = "Zoom limit  F4: Auto";
+    if (target < 8 || target > 120) return 1;
+    CONSOLE_FONT_INFOEX font = original.font;
+    font.dwFontSize.Y = (SHORT)target;
+    font.dwFontSize.X = (SHORT)((target*fx + fy/2)/fy);
+    COORD size = {cols, rows};
+    SMALL_RECT view = {0,0,cols-1,rows-1};
+    if (!SetCurrentConsoleFontEx(output, FALSE, &font)) return 1;
+    COORD maxSize = GetLargestConsoleWindowSize(output);
+    if (maxSize.X >= cols && maxSize.Y >= rows && Layout(size, view)
+        && ReadDisplay(&after) && after.info.srWindow.Right == cols-1
+        && after.info.srWindow.Bottom == rows-1
+        && (!step || (after.font.dwFontSize.Y-before.font.dwFontSize.Y)*step > 0))
+    {
+        int dx = w-(after.bounds.right-after.bounds.left);
+        int dy = h-(after.bounds.bottom-after.bounds.top);
+        if (dx >= 0 && dy >= 0 && SetWindowPos(window, NULL,
+            work.left+dx/2, work.top+dy/2, 0, 0,
+            SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE))
+        {
+            changed = 1;
+            hint = "F2: Smaller  F3: Larger  F4: Auto";
+            return 1;
+        }
+    }
+    Rollback(&before);
+    return 1;
+}
+
+void InitDisplay(void)
+{
+    output = GetStdHandle(STD_OUTPUT_HANDLE);
+    window = GetConsoleWindow();
+    /* 避免缩小共享终端的历史缓冲区。 */
+    DWORD pid;
+    enabled = GetConsoleProcessList(&pid, 1) == 1 && window && IsWindowVisible(window) && ReadDisplay(&original)
+           && original.font.dwFontSize.X > 0 && original.font.dwFontSize.Y > 0;
+    ScaleDisplay(0);
+}
+
+int DisplayChanged(void)
+{
+    static SMALL_RECT last;
+    CONSOLE_SCREEN_BUFFER_INFO info;
+    if (!GetConsoleScreenBufferInfo(output, &info)) return 0;
+    SMALL_RECT r = info.srWindow;
+    int dirty = r.Left != last.Left || r.Top != last.Top ||
+                r.Right != last.Right || r.Bottom != last.Bottom;
+    last = r;
+    return dirty;
+}
+
+void FramePosition(int *left, int *top)
+{
+    CONSOLE_SCREEN_BUFFER_INFO info;
+    *left = *top = 0;
+    if (!GetConsoleScreenBufferInfo(output, &info)) return;
+    SMALL_RECT r = info.srWindow;
+    int dx = r.Right-r.Left+1-FRAME_COLS;
+    int dy = r.Bottom-r.Top+1-FRAME_ROWS;
+    *left = r.Left + (dx > 0 ? dx/2 : 0);
+    *top = r.Top + (dy > 0 ? dy/2 : 0);
 }

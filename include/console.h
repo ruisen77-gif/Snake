@@ -1,13 +1,42 @@
 #ifndef CONSOLE_H
 #define CONSOLE_H
 
-/* 清空控制台并将光标移动到左上角 */
+#include "config.h"
+
+/* 每个地图格子占用两个字符 */
+#define CELL_WIDTH 2
+
+/* 游戏画面总宽度，包含左右边框 */
+#define FRAME_COLS (MAP_WIDTH * CELL_WIDTH + 2)
+
+/* 游戏画面总高度，包含边框和状态栏 */
+#define FRAME_ROWS (MAP_HEIGHT + 4)
+
+/* 清空控制台 */
 void ClearScreen(void);
 
-/* 隐藏控制台光标 */
+/* 隐藏光标 */
 void HideCursor(void);
 
-/* 恢复控制台光标显示 */
+/* 恢复光标 */
 void RestoreConsoleCursor(void);
+
+/* 初始化自适应显示 */
+void InitDisplay(void);
+
+/* 恢复原来的显示设置 */
+void RestoreDisplay(void);
+
+/* 调整缩放大小 */
+int ScaleDisplay(int step);
+
+/* 检测窗口尺寸是否改变 */
+int DisplayChanged(void);
+
+/* 获取缩放操作提示 */
+const char *DisplayHint(void);
+
+/* 计算地图居中位置 */
+void FramePosition(int *left, int *top);
 
 #endif

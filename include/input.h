@@ -10,6 +10,9 @@
         INPUT_RIGHT,     //方向向右
         INPUT_PAUSE,     //空格键，暂停/继续游戏
         INPUT_CONFIRM ,  //回车键，确认选择或新增
+        INPUT_ZOOM_IN,    // 放大
+        INPUT_ZOOM_OUT,   // 缩小
+        INPUT_AUTO,       // 自动缩放
         INPUT_EXIT       //ESC键，退出游戏
     }  InputKey;
 

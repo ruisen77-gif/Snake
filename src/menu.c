@@ -52,6 +52,7 @@ void MenuRender(MenuState State)
 
     printf("\n=====================================\n");
     printf("  ↑↓ 选择   ENTER 确认   ESC 退出\n");
+    puts(DisplayHint());
     fflush(stdout);
     menuDrawn = 1;
 }         
