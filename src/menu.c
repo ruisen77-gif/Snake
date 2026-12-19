@@ -157,7 +157,7 @@ int ChooseSetting(const wchar_t *title, const wchar_t *items[], int count, int d
     if (title == NULL || items == NULL || count <= 0)
         return -1;
 
-        menuDrawn = 0;                   // 本函数会清屏重画，通知主菜单下次必须整屏重绘
+    menuDrawn = 0;                   // 本函数会清屏重画，通知主菜单下次必须整屏重绘
 
     out = GetStdHandle(STD_OUTPUT_HANDLE);
 
