@@ -138,3 +138,97 @@ void MenuClearConfirmed(void)
 {
     g_confirmed = 0;
 }                          
+// 通用选项选择器
+// title：界面标题；items：选项文本数组；count：选项个数；def：默认选中下标
+// 返回选中的下标 0 ~ count-1；用户按 ESC 返回 -1
+int ChooseSetting(const wchar_t *title, const wchar_t *items[], int count, int def)
+{
+    HANDLE out;                      // 标准输出句柄
+    CONSOLE_SCREEN_BUFFER_INFO info; // 控制台缓冲区信息
+    SMALL_RECT view;                 // 当前可视区
+    int height;                      // 可视区总行数
+    int total;                       // 界面总行数
+    int top;                         // 界面起始行
+    int select;                      // 当前选中下标
+    int dirty;                       // 是否需要整屏重画
+    int i;                           // 循环变量
+
+    // 参数防御，非法时直接返回 ESC 的结果
+    if (title == NULL || items == NULL || count <= 0)
+        return -1;
+
+        menuDrawn = 0;                   // 本函数会清屏重画，通知主菜单下次必须整屏重绘
+
+    out = GetStdHandle(STD_OUTPUT_HANDLE);
+
+    // 默认下标夹到合法范围内，防止越界
+    select = def;
+    if (select < 0)
+        select = 0;
+    if (select >= count)
+        select = count - 1;
+
+    // 界面行数 = 标题 1 行 + 空行 1 行 + 选项 count 行 + 空行 1 行 + 提示 1 行
+    total = count + 4;
+
+    dirty = 1;                       // 第一次进入一定要画一次
+
+    for (;;)
+    {
+        // 需要重画时，整个界面重新居中绘制
+        if (dirty)
+        {
+            ClearScreen();
+            if (GetConsoleScreenBufferInfo(out, &info))
+            {
+                view = info.srWindow;
+                height = view.Bottom - view.Top + 1;
+
+                // 垂直居中，界面比可视区高时从顶部开始
+                top = view.Top + (height > total ? (height - total) / 2 : 0);
+
+                // 标题行
+                CenterLine(out, view, top, title);
+
+                // 选项列表：选中项前面加 > 号，未选中项用空格占位保持对齐
+                for (i = 0; i < count; ++i)
+                {
+                    wchar_t line[128];
+                    swprintf(line, 128, L"%ls %ls", i == select ? L">" : L" ", items[i]);
+                    CenterLine(out, view, top + 2 + i, line);
+                }
+
+                // 底部操作提示
+                CenterLine(out, view, top + total - 1,
+                           L"↑↓ 选择    ENTER 确认    ESC 返回");
+            }
+            dirty = 0;
+        }
+
+        // 轮询键盘，10ms 一次，不让 CPU 空转
+        Sleep(10);
+
+        // 根据按键更新界面状态
+        switch (GetInput())
+        {
+            case INPUT_UP:                          // 上移，到头绕回最后一项
+                select = (select + count - 1) % count;
+                dirty = 1;
+                break;
+
+            case INPUT_DOWN:                        // 下移，到尾绕回第一项
+                select = (select + 1) % count;
+                dirty = 1;
+                break;
+
+            case INPUT_CONFIRM:                     // 确认，返回当前下标
+                return select;
+
+            case INPUT_EXIT:                        // ESC，返回 -1 表示取消
+                return -1;
+
+            default:                                // 其他按键忽略
+                break;
+        }
+    }
+}
