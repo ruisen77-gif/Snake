@@ -4,9 +4,8 @@
 #include "render.h"
 #include "console.h"
 
-#define CELL_WIDTH 2
-#define WIDTH (MAP_WIDTH * CELL_WIDTH + 2)
-#define HEIGHT (MAP_HEIGHT + 4)
+#define WIDTH FRAME_COLS
+#define HEIGHT FRAME_ROWS
 #define WHITE_TEXT (FOREGROUND_RED | FOREGROUND_GREEN | FOREGROUND_BLUE)
 
 /* 缓冲区先填空格，旧蛇尾和较长的状态文字都会被覆盖。 */
@@ -70,11 +69,14 @@ void RenderGame(const Game *game)
              game->score, game->snake.length,
              game->state == STATE_PAUSED ? "Paused" : "Playing");
     PutText(frame[HEIGHT-2], status);
-    PutText(frame[HEIGHT-1], "SPACE: Pause/Resume   ESC: Menu");
+    snprintf(status, sizeof status, "SPACE: Pause/Resume  ESC: Menu  %s", DisplayHint());
+    PutText(frame[HEIGHT-1], status);
 
     /* 一次写入地图、颜色和提示，不移动光标，不触发换行滚屏。 */
     COORD size = {WIDTH, HEIGHT}, origin = {0, 0};
-    SMALL_RECT rect = {0, 0, WIDTH-1, HEIGHT-1};
+    int x, y;
+    FramePosition(&x, &y);
+    SMALL_RECT rect = {x, y, x + WIDTH-1, y + HEIGHT-1};
     if (!WriteConsoleOutputW(GetStdHandle(STD_OUTPUT_HANDLE),
                              &frame[0][0], size, origin, &rect))
     {
