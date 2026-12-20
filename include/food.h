@@ -13,6 +13,6 @@ typedef struct {
 int IsFoodOnSnake(int x, int y, const Snake *snake);
 
 /* 生成食物 */
-int GenerateFood(Food *food, const Snake *snake);
+int GenerateFood(Food *food, const Snake *snake, const Food *exclude);
 
 #endif

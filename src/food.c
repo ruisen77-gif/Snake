@@ -28,19 +28,27 @@ int IsFoodOnSnake(int x, int y, const Snake *snake) {
 }
 
 /*
- * 随机生成食物
- * 返回 1：生成成功
- * 返回 0：地图已经没有空位
+ * 功能：随机生成食物
+ *
+ * 参数：
+ * food：需要生成的食物
+ * snake：当前蛇身
+ * exclude：需要避开的另一份食物
+ *
+ * 返回值：
+ * 1：生成成功
+ * 0：参数无效或没有可用位置
  */
-int GenerateFood(Food *food, const Snake *snake)
+int GenerateFood(Food *food, const Snake *snake, const Food *exclude)
 {
-    //一共800个位置
-    int emptyX[MAP_WIDTH * MAP_HEIGHT]; //记录空位的x坐标
-    int emptyY[MAP_WIDTH * MAP_HEIGHT]; //记录空位的y坐标
+    /* 存储所有可用位置的坐标 */
+    int emptyX[MAP_WIDTH * MAP_HEIGHT]; 
+    int emptyY[MAP_WIDTH * MAP_HEIGHT]; 
     int count = 0;
     int x, y;
     int i;
 
+    /* 检查参数是否合法 */
     if (food == NULL || snake == NULL)
         return 0;
 
@@ -49,6 +57,11 @@ int GenerateFood(Food *food, const Snake *snake)
     {
         for (x = 0; x < MAP_WIDTH; x++)
         {
+            /* 跳过另一份食物所在的位置 */
+            if(exclude != NULL && x == exclude->x && y == exclude->y) {
+                continue;
+            }
+            /* 判断当前位置是否存在蛇身 */
             if (!IsFoodOnSnake(x, y, snake))
             {
                 emptyX[count] = x;
