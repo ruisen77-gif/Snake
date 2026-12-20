@@ -17,6 +17,7 @@ void InitSnake(Snake *snake) {
     snake->tail = NULL;
     snake->length = 0;
     snake->direction = RIGHT;
+    snake->mode = CLASSIC;  // 默认使用经典地图
 
     /* 创建初始蛇身 */
     for(i = 0; i < INITIAL_SNAKE_LENGTH; i++) {
@@ -159,7 +160,11 @@ int GetNextPosition(const Snake *snake, int *nextX, int *nextY) {
         default:
             return 0;    // 移动方向异常
     }
-
+    /* 穿墙模式下进行坐标转换 */
+    if(snake->mode == WRAP) {
+        WrapPosition(nextX, nextY);
+    }
+    
     return 1;
 }
 
