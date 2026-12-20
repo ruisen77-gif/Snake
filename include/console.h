@@ -10,7 +10,7 @@
 #define FRAME_COLS (MAP_WIDTH * CELL_WIDTH + 2)
 
 /* 游戏画面总高度，包含边框和状态栏 */
-#define FRAME_ROWS (MAP_HEIGHT + 4)
+#define FRAME_ROWS (MAP_HEIGHT + 5)
 
 /* 清空控制台 */
 void ClearScreen(void);
