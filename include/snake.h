@@ -1,5 +1,6 @@
 #ifndef SNAKE_H
 #define SNAKE_H
+#include "map.h"
 
 /* 蛇身节点 */
 typedef struct SnakeNode{
@@ -14,7 +15,8 @@ typedef struct {
     SnakeNode *head; // 蛇头
     SnakeNode *tail; // 蛇尾
     int length;      //当前长度
-    int direction;   //当前方向 
+    int direction;   //当前方向
+    MapMode mode;    // 当前地图模式
 } Snake;
 
 /* 移动方向 */
