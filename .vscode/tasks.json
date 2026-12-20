@@ -18,6 +18,7 @@
         "src/input.c",
         "src/map.c",
         "src/menu.c",
+        "src/name.c",
         "src/rank.c",
         "src/render.c",
         "src/snake.c",
