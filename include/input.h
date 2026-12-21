@@ -1,5 +1,7 @@
 #ifndef INPUT_H
 #define INPUT_H
+#include <windows.h>
+
     //用枚举统一标识所有输入按键
     typedef enum 
     {

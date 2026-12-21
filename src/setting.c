@@ -200,16 +200,17 @@ static void RenderMapCard(int index)
     // 上边框
     PutText(x, y, L"+--------------+");
 
-    // 地图名称
+    // 地图名称：卡片宽度为16个控制台显示列
+    // 中文字符占两列，因此不能直接使用 %-10ls 控制显示宽度
     swprintf(
         title,
         64,
-        L"|%02d %-10ls|",
+        L"|%02d %ls  |",
         index + 1,
         g_mapNames[index]
     );
 
-    PutText(x, y + 1, title);
+PutText(x, y + 1, title);
 
     // 中间预览区域
     PutText(x, y + 2, L"|              |");
@@ -301,9 +302,9 @@ static void RenderStartButton(void)
 {
     SetColor(10);
 
-    PutText(65, 23, L"+----------------+");
-    PutText(65, 24, L"|   开始游戏 ENTER |");
-    PutText(65, 25, L"+----------------+");
+    PutText(65, 23, L"+------------------+");
+    PutText(65, 24, L"|   开始游戏 ENTER   |");
+    PutText(65, 25, L"+------------------+");
 
     SetColor(7);
 }
@@ -335,8 +336,9 @@ static void SettingRender(void)
 
     RenderStartButton();
 
-    PutText(2, 27,
-        L"WASD/方向键：选择地图   鼠标：点击选择   ENTER：开始   ESC：返回");
+    // 当前显示区域共 FRAME_ROWS + 2 行，有效行号从 0 开始
+    PutText(2, FRAME_ROWS + 1,
+    L"WASD/方向键：选择地图   鼠标：点击选择   ENTER：开始   ESC：返回");
 
     SetColor(7);
 }
@@ -440,7 +442,7 @@ static int HandleStartMouse(const MouseInput *mouse)
         return 0;
 
     return mouse->x >= 65 &&
-           mouse->x <= 81 &&
+           mouse->x < 85 &&
            mouse->y >= 23 &&
            mouse->y <= 25;
 }

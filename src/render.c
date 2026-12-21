@@ -4,6 +4,7 @@
 #include "config.h"
 #include "render.h"
 #include "console.h"
+#include "map.h"
 
 // 画面尺寸沿用 console.h 的宏，保证和队长的窗口大小、居中算法完全一致
 #define WIDTH  FRAME_COLS
