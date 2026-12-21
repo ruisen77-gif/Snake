@@ -373,6 +373,25 @@ static int StartConsoleHost(void)
     return result != WAIT_OBJECT_0;
 }
 
+/*
+ * 功能：修改当前玩家名称
+ * 按Enter确认修改，按ESC取消修改
+ */
+static void ChangePlayerName(wchar_t *playerName)
+{
+    /* 使用临时数组保存新名称，避免覆盖原名称 */
+    wchar_t newName[NAME_LEN] = {0};
+
+    /* 调用已有的名称输入函数 */
+    if (ReadName(newName, NAME_LEN))
+    {
+        /* 确认输入成功后，将新名称复制到原数组 */
+        wcscpy(playerName, newName);
+    }
+
+    /* 如果按ESC取消，原来的玩家名称保持不变 */
+}
+
 int main(int argc, char **argv)
 {
     /* 判断是否已经通过传统控制台启动 */
@@ -430,11 +449,20 @@ int main(int argc, char **argv)
 
         /* 开始游戏 */
         if (choice == MENU_START)
+        {
             RunGame(&ranks, playerName);
+        }
 
         /* 查看排行榜 */
         else if (choice == MENU_RANK)
+        {
             ShowRank(&ranks);
+        }
+
+        /* 修改当前玩家名称 */
+        else if (choice == MENU_RENAME) {
+            ChangePlayerName(playerName);
+        }
     }
 
     /* 清理并恢复控制台环境 */
