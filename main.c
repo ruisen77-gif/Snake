@@ -384,7 +384,7 @@ static void ChangePlayerName(wchar_t *playerName)
     wchar_t newName[NAME_LEN] = {0};
 
     /* 调用已有的名称输入函数 */
-    if (ReadName(newName, NAME_LEN))
+    if (ReadName(newName, NAME_LEN, NAME_CHANGE))
     {
         /* 确认输入成功后，将新名称复制到原数组 */
         wcscpy(playerName, newName);
@@ -425,7 +425,7 @@ int main(int argc, char **argv)
      * 程序启动时输入一次玩家名称
      * 按ESC取消输入时退出程序
      */
-    if (!ReadName(playerName, NAME_LEN))
+    if (!ReadName(playerName, NAME_LEN, NAME_INIT))
     {
         /* 恢复控制台环境 */
         ClearScreen();
