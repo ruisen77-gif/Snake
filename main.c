@@ -295,20 +295,13 @@ static void ShowRank(RankTable *ranks)
 }
 
 /* 每局只结算一次。当前地图没有障碍物，填满所有格子即获胜。 */
-static void RunGame(RankTable *ranks) {
+static void RunGame(RankTable *ranks, const wchar_t *playerName) {
     Game game = {0};
 
     MapMode mode;
     int level;
 
     if (!ChooseGameSettings(&mode, &level))
-        return;
-
-    /* 保存玩家名称 */
-    wchar_t playerName[NAME_LEN];
-
-    /* 输入玩家名称，按ESC返回主菜单 */
-    if (!ReadName(playerName, NAME_LEN))
         return;
 
     /* 加载当前地图对应的排行榜 */
@@ -405,6 +398,27 @@ int main(int argc, char **argv)
     /* 隐藏光标 */
     HideCursor();
 
+    /* 保存本次程序运行期间的玩家名称 */
+    wchar_t playerName[NAME_LEN] = {0};
+
+    /*
+     * 程序启动时输入一次玩家名称
+     * 按ESC取消输入时退出程序
+     */
+    if (!ReadName(playerName, NAME_LEN))
+    {
+        /* 恢复控制台环境 */
+        ClearScreen();
+        RestoreDisplay();
+        RestoreConsoleCursor();
+
+        /* 恢复原控制台编码 */
+        if (oldPage != 0)
+            SetConsoleOutputCP(oldPage);
+
+        return 0;
+    }
+
     /* 主菜单循环 */
     for (;;)
     {
@@ -416,7 +430,7 @@ int main(int argc, char **argv)
 
         /* 开始游戏 */
         if (choice == MENU_START)
-            RunGame(&ranks);
+            RunGame(&ranks, playerName);
 
         /* 查看排行榜 */
         else if (choice == MENU_RANK)
