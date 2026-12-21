@@ -5,7 +5,7 @@
 
 #define RANK_MAX 10
 #define NAME_LEN 20
-#define RANK_MAP_COUNT 2             // 地图数量：经典地图 / 穿墙地图，各自一份排行榜
+#define RANK_MAP_COUNT 6             // 地图数量：6
 //排行榜每条数据记录结构体
 typedef struct 
 {
