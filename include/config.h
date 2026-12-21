@@ -5,6 +5,7 @@
 
 #define MAP_WIDTH  40           // 地图宽度
 #define MAP_HEIGHT 20           // 地图高度
+#define MAP_COUNT  6            // 地图总数
 
 /* ================= 蛇身配置 ================= */
 
@@ -12,10 +13,14 @@
 
 /* ================= 速度配置 ================= */
 
+#define LEVEL_MIN 1             // 最低档位
+#define LEVEL_MAX 5             // 最高档位
+#define DEFAULT_LEVEL 3         // 默认档位
+
 #define INITIAL_SPEED 200       // 第3档初始移动间隔（毫秒）
 #define MIN_SPEED 60            // 最小移动间隔（毫秒）
 #define SPEED_UP_STEP 10        // 每吃一个食物减少的移动间隔
-#define LEVEL_STEP 40           // 相邻难度之间的间隔差
+#define LEVEL_STEP 40           // 相邻档位之间的间隔差
 
 /* ================= 红色食物配置 ================= */
 
