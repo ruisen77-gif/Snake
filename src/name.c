@@ -60,6 +60,19 @@ int ReadName(wchar_t *buf, int maxLen)
     in = GetStdHandle(STD_INPUT_HANDLE);
     out = GetStdHandle(STD_OUTPUT_HANDLE);
 
+    /*
+     * 等待确认难度时按下的回车键松开，
+     * 避免长按回车产生重复输入。
+     */
+    while (GetAsyncKeyState(VK_RETURN) & 0x8000) {
+        Sleep(10);
+    }
+
+/* 清除之前菜单操作残留的键盘事件 */
+if (!FlushConsoleInputBuffer(in))
+{
+    return 0;
+}
     // 清屏后取当前可视区，界面按它居中
     ClearScreen();
     if (!GetConsoleScreenBufferInfo(out, &info))
@@ -84,9 +97,13 @@ int ReadName(wchar_t *buf, int maxLen)
 
     for (;;)
     {
-        // 读一条输入事件，读失败就直接进入下一轮
-        if (!ReadConsoleInputW(in, &rec, 1, &read) || read != 1)
-            continue;
+        /* 读取失败时退出，防止持续读取失败造成死循环 */
+        if (!ReadConsoleInputW(in, &rec, 1, &read)
+        || read != 1) {
+            HideCursor();
+            return 0;
+        }
+    
         if (rec.EventType != KEY_EVENT)          // 只看键盘事件
             continue;
         if (!rec.Event.KeyEvent.bKeyDown)        // 只看按下，松开事件忽略
@@ -95,8 +112,31 @@ int ReadName(wchar_t *buf, int maxLen)
         ch = rec.Event.KeyEvent.uChar.UnicodeChar;
 
         // 回车：输入结束
+        /* 按下回车键时检查名称是否合法 */
         if (ch == L'\r')
-            break;
+        {
+            int valid = 0;
+        
+            /* 检查是否至少存在一个非空白字符 */
+            for (int i = 0; i < len; i++)
+            {
+                if (buf[i] != L' ' &&
+                    buf[i] != L'\t' &&
+                    buf[i] != L'\u3000')
+                {
+                    valid = 1;
+                    break;
+                }
+            }
+        
+            /* 名称有效，完成输入 */
+            if (valid) {
+                break;
+            }
+        
+            /* 名称为空，继续等待输入 */
+            continue;
+        }
 
         // ESC：取消输入，回到上一层
         if (ch == L'\x1b')
@@ -137,10 +177,6 @@ int ReadName(wchar_t *buf, int maxLen)
     }
 
     HideCursor();                                // 输入结束恢复隐藏光标
-
-    // 直接回车没输入任何字符：使用默认名字
-    if (len == 0)
-        wcscpy(buf, L"Player");
-
+    
     return 1;
 }

@@ -14,6 +14,8 @@
 #include "food.h"
 #include "console.h"
 #include "input.h"  // 引入队友开发的键盘输入模块
+#include "name.h"  // 玩家名称输入模块
+#include "map.h"   // 地图模式定义
 
 /*
  * 功能：处理玩家的方向输入
@@ -56,8 +58,6 @@ static int HandleDirection(Snake *snake, InputKey key)
     return snake->direction != oldDirection;
 }
 
-#define RANK_FILE "rank.dat"
-
 /* 菜单只在选择改变时重绘。 */
 static int HandleZoom(InputKey key)
 {
@@ -96,6 +96,70 @@ static MenuState ChooseMenu(void)
     return selection;
 }
 
+/*
+ * 功能：选择地图类型和游戏难度
+ *
+ * mode：用于返回玩家选择的地图类型
+ * level：用于返回玩家选择的难度等级
+ *
+ * 返回1：选择完成
+ * 返回0：玩家取消选择
+ */
+static int ChooseGameSettings(MapMode *mode, int *level)
+{
+    /* 地图选项 */
+    const wchar_t *maps[] = {
+        L"经典模式",
+        L"穿墙模式"
+    };
+
+    /* 难度选项 */
+    const wchar_t *levels[] = {
+        L"简单",
+        L"较易",
+        L"普通",
+        L"困难",
+        L"极难"
+    };
+
+    int mapIndex;
+    int levelIndex;
+
+    /* 选择地图和难度 */
+    while (1)
+    {
+        /* 默认选择经典模式 */
+        mapIndex = ChooseSetting(
+            L"选择地图", maps, 2, 0
+        );
+
+        /* ESC返回主菜单 */
+        if (mapIndex == -1)
+            return 0;
+
+        /* 默认选择普通难度 */
+        levelIndex = ChooseSetting(
+            L"选择难度", levels, 5, 2
+        );
+
+        /* ESC返回地图选择 */
+        if (levelIndex == -1)
+            continue;
+
+        /* 选择完成 */
+        break;
+    }
+
+
+    /* 将选项下标转换为地图枚举 */
+    *mode = (MapMode)mapIndex;
+
+    /* 数组下标从0开始，实际难度从1开始 */
+    *level = levelIndex + 1;
+
+    return 1;
+}
+
 static InputKey WaitForChoice(void)
 {
     InputKey key;
@@ -128,9 +192,25 @@ static void PlayRound(Game *game)
     
     /* 记录上一次移动时间 */
     DWORD lastMove = GetTickCount();
-    while (game->state == STATE_PLAYING || game->state == STATE_PAUSED)
-    {
+    /* 记录上一次更新红色食物倒计时的时间 */
+    DWORD lastTick = lastMove;
+
+    while (game->state == STATE_PLAYING || 
+        game->state == STATE_PAUSED) {
         Sleep(10);
+
+        /* 获取当前时间 */
+        DWORD now = GetTickCount();
+
+        /* 计算距离上一次循环经过的毫秒数 */
+        DWORD elapsed = now - lastTick;
+
+        /* 更新计时基准 */
+        lastTick = now;
+
+        /* 更新红色食物倒计时 */
+        TickBonus(game, elapsed);
+
         InputKey key = GetInput();
         int zoom = HandleZoom(key);
         if (DisplayChanged() || zoom)
@@ -167,32 +247,102 @@ static void PlayRound(Game *game)
     }
 }
 
-/* 每局只结算一次。当前地图没有障碍物，填满所有格子即获胜。 */
-static void RunGame(RankTable *ranks)
+/* 查看排行榜 */
+static void ShowRank(RankTable *ranks)
 {
+    /* 默认显示经典模式排行榜 */
+    int mode = CLASSIC;
+
+    /* 加载并显示排行榜 */
+    RankLoad(ranks, RankFileForMap(mode));
+    RankRender(ranks, mode);
+
+    while (1)
+    {
+        Sleep(10);
+
+        /* 获取键盘输入 */
+        InputKey key = GetInput();
+
+        /* Enter或ESC返回主菜单 */
+        if (key == INPUT_CONFIRM || key == INPUT_EXIT)
+            return;
+
+        /* 上方向键：切换到上一张地图 */
+        if (key == INPUT_UP)
+        {
+            mode = (mode + RANK_MAP_COUNT - 1)
+                   % RANK_MAP_COUNT;
+        }
+        /* 下方向键：切换到下一张地图 */
+        else if (key == INPUT_DOWN)
+        {
+            mode = (mode + 1) % RANK_MAP_COUNT;
+        }
+        else
+        {
+            /* 窗口尺寸变化时重新绘制 */
+            if (HandleZoom(key) || DisplayChanged())
+                RankRender(ranks, mode);
+
+            continue;
+        }
+
+        /* 加载并显示切换后的排行榜 */
+        RankLoad(ranks, RankFileForMap(mode));
+        RankRender(ranks, mode);
+    }
+}
+
+/* 每局只结算一次。当前地图没有障碍物，填满所有格子即获胜。 */
+static void RunGame(RankTable *ranks) {
     Game game = {0};
-    InitGame(&game);
+
+    MapMode mode;
+    int level;
+
+    if (!ChooseGameSettings(&mode, &level))
+        return;
+
+    /* 保存玩家名称 */
+    wchar_t playerName[NAME_LEN];
+
+    /* 输入玩家名称，按ESC返回主菜单 */
+    if (!ReadName(playerName, NAME_LEN))
+        return;
+
+    /* 加载当前地图对应的排行榜 */
+    RankLoad(ranks, RankFileForMap(mode));
+
+    /* 初始化游戏 */
+    InitGame(&game, mode, level);
+
     while (game.snake.head != NULL)
     {
         PlayRound(&game);
-        if (game.state != STATE_GAMEOVER)
+        if (game.state != STATE_GAMEOVER &&
+        game.state != STATE_WIN)
             break;
+        
+        /* 将本局成绩加入排行榜 */
+        RankAdd(ranks, playerName, game.score);
 
-        RankAdd(ranks, "Player", game.score);
-        RankSave(ranks, RANK_FILE);
-        if (game.snake.length == MAP_WIDTH * MAP_HEIGHT)
-        {
-            ClearScreen();
-            puts("YOU WIN!");
-        }
-        else
-            RenderGame(&game);
+        /* 保存到当前地图对应的排行榜文件 */
+        RankSave(ranks, RankFileForMap(mode));
+        
+        /* 绘制游戏结算界面 */
+        DrawFrame(&game);
 
-        printf("Final Score: %d   Length: %d\n", game.score, game.snake.length);
-        puts("ENTER: Restart   ESC: Menu");
+        /* ESC返回主菜单，Enter重新开始 */
         if (WaitForChoice() == INPUT_EXIT)
             break;
-        RestartGame(&game);
+
+        /* 释放上一局的蛇身链表 */
+        FreeSnake(&game.snake);
+
+        /* 保留原来的地图和难度，重新初始化 */
+        InitGame(&game, mode, level);
+
     }
     if (game.snake.head == NULL)
     {
@@ -232,41 +382,55 @@ static int StartConsoleHost(void)
 
 int main(int argc, char **argv)
 {
-    int hosted = argc > 1 && strcmp(argv[1], "--snake-hosted") == 0;
-    /* 在改动原终端编码、读取排行榜之前完成窗口切换。 */
+    /* 判断是否已经通过传统控制台启动 */
+    int hosted = argc > 1 &&
+                 strcmp(argv[1], "--snake-hosted") == 0;
+
+    /* 初始化显示环境 */
     if (!InitDisplay() && !hosted && StartConsoleHost())
         return 0;
 
+    /* 初始化排行榜 */
     RankTable ranks = {0};
-    UINT oldPage = GetConsoleOutputCP();
-    SetConsoleOutputCP(CP_UTF8);
-    srand((unsigned int)time(NULL));
-    RankLoad(&ranks, RANK_FILE);
-    if (ranks.valid_num < 0 || ranks.valid_num > RANK_MAX)
-        RankInit(&ranks);
-    for (int i = 0; i < ranks.valid_num; ++i)
-        ranks.data[i].name[NAME_LEN - 1] = '\0';
 
+    /* 保存原控制台编码 */
+    UINT oldPage = GetConsoleOutputCP();
+
+    /* 设置UTF-8编码 */
+    SetConsoleOutputCP(CP_UTF8);
+
+    /* 初始化随机数种子 */
+    srand((unsigned int)time(NULL));
+
+    /* 隐藏光标 */
     HideCursor();
+
+    /* 主菜单循环 */
     for (;;)
     {
         MenuState choice = ChooseMenu();
+
+        /* 退出游戏 */
         if (choice == MENU_EXIT)
             break;
+
+        /* 开始游戏 */
         if (choice == MENU_START)
             RunGame(&ranks);
-        else
-        {
-            ClearScreen();
-            RankRender(&ranks);
-            puts("ENTER / ESC: Menu");
-            WaitForChoice();
-        }
+
+        /* 查看排行榜 */
+        else if (choice == MENU_RANK)
+            ShowRank(&ranks);
     }
+
+    /* 清理并恢复控制台环境 */
     ClearScreen();
     RestoreDisplay();
     RestoreConsoleCursor();
+
+    /* 恢复原控制台编码 */
     if (oldPage != 0)
         SetConsoleOutputCP(oldPage);
+
     return 0;
 }
