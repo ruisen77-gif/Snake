@@ -67,11 +67,12 @@ static int HandleZoom(InputKey key)
     return 0;
 }
 
-static MenuState ChooseMenu(void)
+/* 接收当前玩家名称并显示主菜单 */
+static MenuState ChooseMenu(const wchar_t *playerName)
 {
     MenuState selection;
     MenuInit(&selection);
-    MenuRender(selection);
+    MenuRender(selection, playerName);
     DisplayChanged();
     while (!MenuIsConfirmed())
     {
@@ -84,13 +85,13 @@ static MenuState ChooseMenu(void)
         {
             MenuState unused;
             MenuInit(&unused); /* 清除菜单局部绘制缓存，保留当前选项 */
-            MenuRender(selection);
+            MenuRender(selection, playerName);
             DisplayChanged();
             if (zoom) continue;
         }
         MenuHandleInput(&selection, key);
         if (old != selection && !MenuIsConfirmed())
-            MenuRender(selection);
+            MenuRender(selection, playerName);
     }
     MenuClearConfirmed();
     return selection;
@@ -441,7 +442,8 @@ int main(int argc, char **argv)
     /* 主菜单循环 */
     for (;;)
     {
-        MenuState choice = ChooseMenu();
+        /* 将当前玩家名称传递给主菜单 */
+        MenuState choice = ChooseMenu(playerName);
 
         /* 退出游戏 */
         if (choice == MENU_EXIT)

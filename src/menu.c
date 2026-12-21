@@ -35,7 +35,7 @@ static void CenterLine(HANDLE out, SMALL_RECT view, int y, const wchar_t *line)
         WriteConsoleW(out, line, count, &written, NULL);
 }
 
-void MenuRender(MenuState State)
+void MenuRender(MenuState State, const wchar_t *playerName)
 {
     static COORD marker;
     HANDLE out = GetStdHandle(STD_OUTPUT_HANDLE);
@@ -55,10 +55,15 @@ void MenuRender(MenuState State)
     }
 
     menuDrawn = 0;
+    
     ClearScreen();
+    
     CONSOLE_SCREEN_BUFFER_INFO info;
+    
     if (!GetConsoleScreenBufferInfo(out, &info)) return;
+    
     SMALL_RECT view = info.srWindow;
+    
     int width = view.Right - view.Left + 1;
     int height = view.Bottom - view.Top + 1;
     
@@ -84,6 +89,15 @@ void MenuRender(MenuState State)
     CenterLine(out, view, top + 1, L"SNAKE EVOLUTION");
     
     CenterLine(out, view, top + 2, bar);
+
+    /* 创建缓冲区，用于存放玩家名称显示文字 */
+    wchar_t playerInfo[64];
+    
+    /* 将提示文字和玩家名称组合成一个宽字符串 */
+    swprintf(playerInfo, 64, L"当前玩家：%ls", playerName);
+    
+    /* 在标题下方居中显示当前玩家名称 */
+    CenterLine(out, view, top + 3, playerInfo);
     
     for (int i = 0; i < MENU_COUNT; ++i) {
         CenterLine(out, view, top + 4 + i, options[i]);

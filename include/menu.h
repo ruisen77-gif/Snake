@@ -18,8 +18,8 @@ typedef enum
 /* 初始化菜单 */
 void MenuInit(MenuState *State);                        
 
-/* 绘制主菜单 */
-void MenuRender(MenuState State);                       
+/* 绘制主菜单及当前玩家名称 */
+void MenuRender(MenuState State, const wchar_t *playerName);                      
 
 /* 绘制主菜单 */
 void MenuHandleInput(MenuState *State,InputKey key);    
