@@ -138,6 +138,32 @@ void MenuClearConfirmed(void)
 {
     g_confirmed = 0;
 }                          
+
+/*
+ * 局部刷新设置界面的选项
+ * 只更新原选项和新选项，避免反复清屏
+ */
+static void UpdateSettingItem(
+    HANDLE out,
+    SMALL_RECT view,
+    int top,
+    const wchar_t *items[],
+    int oldIndex,
+    int newIndex)
+{
+    wchar_t line[128];
+
+    /* 清除原选项的选择标记 */
+    swprintf(line, 128, L"  %ls", items[oldIndex]);
+
+    CenterLine(out, view, top + 2 + oldIndex, line);
+
+    /* 在新选项前显示选择标记 */
+    swprintf(line, 128, L"> %ls", items[newIndex]);
+
+    CenterLine(out, view, top + 2 + newIndex, line);
+}
+
 // 通用选项选择器
 // title：界面标题；items：选项文本数组；count：选项个数；def：默认选中下标
 // 返回选中的下标 0 ~ count-1；用户按 ESC 返回 -1
@@ -152,6 +178,7 @@ int ChooseSetting(const wchar_t *title, const wchar_t *items[], int count, int d
     int select;                      // 当前选中下标
     int dirty;                       // 是否需要整屏重画
     int i;                           // 循环变量
+    int oldSelect;                   // 保存切换前的选项下标
 
     // 参数防御，非法时直接返回 ESC 的结果
     if (title == NULL || items == NULL || count <= 0)
@@ -179,7 +206,10 @@ int ChooseSetting(const wchar_t *title, const wchar_t *items[], int count, int d
         if (dirty)
         {
             ClearScreen();
-            if (GetConsoleScreenBufferInfo(out, &info))
+            /* 获取失败时退出，避免使用未初始化的坐标 */
+            if (!GetConsoleScreenBufferInfo(out, &info))
+                return -1;
+
             {
                 view = info.srWindow;
                 height = view.Bottom - view.Top + 1;
@@ -211,15 +241,35 @@ int ChooseSetting(const wchar_t *title, const wchar_t *items[], int count, int d
         // 根据按键更新界面状态
         switch (GetInput())
         {
-            case INPUT_UP:                          // 上移，到头绕回最后一项
+            case INPUT_UP:
+            {
+                /* 保存上一次选中的位置 */
+                oldSelect = select;
+            
+                /* 向上循环选择 */
                 select = (select + count - 1) % count;
-                dirty = 1;
+            
+                /* 只刷新发生变化的两个选项 */
+                UpdateSettingItem(out, view, top, items,
+                                  oldSelect, select);
+                
                 break;
-
-            case INPUT_DOWN:                        // 下移，到尾绕回第一项
+            }
+            
+            case INPUT_DOWN:
+            {
+                /* 保存上一次选中的位置 */
+                oldSelect = select;
+            
+                /* 向下循环选择 */
                 select = (select + 1) % count;
-                dirty = 1;
+            
+                /* 只刷新发生变化的两个选项 */
+                UpdateSettingItem(out, view, top, items,
+                                  oldSelect, select);
+                
                 break;
+            }
 
             case INPUT_CONFIRM:                     // 确认，返回当前下标
                 return select;
