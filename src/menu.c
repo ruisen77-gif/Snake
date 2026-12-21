@@ -44,14 +44,14 @@ void MenuRender(MenuState State)
     if (menuDrawn)
     {
         int i;
-        for (i = 0; i < 3; ++i)
+        for (i = 0; i < MENU_COUNT; ++i)
         {
             COORD pos = {marker.X, (SHORT)(marker.Y + i)};
             if (!WriteConsoleOutputCharacterW(out, State == (MenuState)i ? L">" : L" ",
                                               1, pos, &written) || written != 1)
                 break;
         }
-        if (i == 3) return;
+        if (i == MENU_COUNT) return;
     }
 
     menuDrawn = 0;
@@ -61,23 +61,54 @@ void MenuRender(MenuState State)
     SMALL_RECT view = info.srWindow;
     int width = view.Right - view.Left + 1;
     int height = view.Bottom - view.Top + 1;
-    int top = view.Top + (height > 11 ? (height - 11) / 2 : 0);
-    const wchar_t *bar = L"=====================================";
-    const wchar_t *options[] = {L"开始游戏", L"查看排行榜", L"退出游戏"};
-    CenterLine(out, view, top, bar);
-    CenterLine(out, view, top + 1, L"SNAKE EVOLUTION");
-    CenterLine(out, view, top + 2, bar);
-    for (int i = 0; i < 3; ++i)
-        CenterLine(out, view, top + 4 + i, options[i]);
-    CenterLine(out, view, top + 8, bar);
-    CenterLine(out, view, top + 9, L"↑↓ 选择   ENTER 确认   ESC 退出");
-    wchar_t hint[80];
-    if (MultiByteToWideChar(CP_UTF8, 0, DisplayHint(), -1, hint, 80))
-        CenterLine(out, view, top + 10, hint);
+    
+    /* 菜单总高度，包括标题、选项、分隔线和操作提示 */
+    int total = MENU_COUNT + 8;
 
-    /* 最长选项宽 10 列，箭头与文字间隔两列。 */
-    if (width >= 2 && height >= 7)
+    /* 根据窗口高度计算菜单垂直居中的起始位置 */
+    int top = view.Top + (height > total ?
+                      (height - total) / 2 : 0);    
+    
+    const wchar_t *bar = L"=====================================";
+    /* 菜单选项顺序必须与MenuState枚举保持一致 */
+    const wchar_t *options[MENU_COUNT] =
     {
+        L"开始游戏",
+        L"查看排行榜",
+        L"修改名称",
+        L"退出游戏"
+    };    
+    
+    CenterLine(out, view, top, bar);
+    
+    CenterLine(out, view, top + 1, L"SNAKE EVOLUTION");
+    
+    CenterLine(out, view, top + 2, bar);
+    
+    for (int i = 0; i < MENU_COUNT; ++i) {
+        CenterLine(out, view, top + 4 + i, options[i]);
+    }
+        
+    /* 根据菜单选项数量计算底部分隔线位置 */
+    int bottom = top + 5 + MENU_COUNT;
+
+    /* 绘制底部分隔线 */
+    CenterLine(out, view, bottom, bar);
+
+    /* 绘制操作提示 */
+    CenterLine(out, view, bottom + 1,
+               L"↑↓ 选择   ENTER 确认   ESC 退出");
+
+    /* 绘制缩放功能提示 */
+    wchar_t hint[80];
+
+    if (MultiByteToWideChar(CP_UTF8, 0,
+                            DisplayHint(), -1, hint, 80)) {
+        CenterLine(out, view, bottom + 2, hint);
+    }
+
+    /* 确保窗口有足够的空间显示全部选项及选择箭头 */
+    if (width >= 16 && height >= 4 + MENU_COUNT) {
         marker.X = (SHORT)(view.Left + (width >= 16 ? (width - 16) / 2 : 0));
         marker.Y = (SHORT)(top + 4);
         COORD pos = {marker.X, (SHORT)(marker.Y + State)};
