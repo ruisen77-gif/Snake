@@ -35,7 +35,7 @@ static void CenterText(HANDLE out, SMALL_RECT view, int y, const wchar_t *line)
 }
 
 // 读取玩家名称，实现见 name.h 的说明
-int ReadName(wchar_t *buf, int maxLen)
+int ReadName(wchar_t *buf, int maxLen, NameMode mode)
 {
     HANDLE in;                       // 标准输入句柄
     HANDLE out;                      // 标准输出句柄
@@ -82,9 +82,22 @@ if (!FlushConsoleInputBuffer(in))
 
     // 七行版面：标题 / 空行 / 输入行 / 空行 / 提示，整体垂直居中
     top = view.Top + (height > 7 ? (height - 7) / 2 : 0);
-    CenterText(out, view, top, L"请输入玩家名称");
-    CenterText(out, view, top + 4, 
-        L"ENTER 开始游戏    ESC 退出游戏");
+    
+    /* 根据名称输入场景显示不同的标题和操作提示 */
+    if (mode == NAME_INIT)
+    {
+        /* 首次启动游戏 */
+        CenterText(out, view, top, L"请输入玩家名称");
+        CenterText(out, view, top + 4,
+            L"ENTER 进入主菜单    ESC 退出游戏");
+    }
+    else
+    {
+        /* 修改玩家名称 */
+        CenterText(out, view, top, L"修改玩家名称");
+        CenterText(out, view, top + 4,
+            L"ENTER 确认修改    ESC 取消修改");
+    }
 
     // 输入行提示语，用户输入的内容紧跟在其后
     CenterText(out, view, top + 2, L"玩家名称：");
@@ -141,14 +154,20 @@ if (!FlushConsoleInputBuffer(in))
             
                 break;
             }
-                    
+
             /* 名称为空，继续等待输入 */
             continue;
         }
 
-        // ESC：取消输入，回到上一层
+        /* ESC：取消名称输入 */
         if (ch == L'\x1b')
         {
+            /* 等待ESC松开，避免返回主菜单后误触退出 */
+            while (GetAsyncKeyState(VK_ESCAPE) & 0x8000)
+            {
+                Sleep(10);
+            }
+        
             HideCursor();
             return 0;
         }
