@@ -83,7 +83,8 @@ if (!FlushConsoleInputBuffer(in))
     // 七行版面：标题 / 空行 / 输入行 / 空行 / 提示，整体垂直居中
     top = view.Top + (height > 7 ? (height - 7) / 2 : 0);
     CenterText(out, view, top, L"请输入玩家名称");
-    CenterText(out, view, top + 4, L"ENTER 开始游戏    ESC 返回主菜单");
+    CenterText(out, view, top + 4, 
+        L"ENTER 开始游戏    ESC 退出游戏");
 
     // 输入行提示语，用户输入的内容紧跟在其后
     CenterText(out, view, top + 2, L"玩家名称：");
@@ -130,10 +131,17 @@ if (!FlushConsoleInputBuffer(in))
             }
         
             /* 名称有效，完成输入 */
-            if (valid) {
+            if (valid)
+            {
+                /* 等待回车键松开，避免主菜单重复响应 */
+                while (GetAsyncKeyState(VK_RETURN) & 0x8000)
+                {
+                    Sleep(10);
+                }
+            
                 break;
             }
-        
+                    
             /* 名称为空，继续等待输入 */
             continue;
         }
