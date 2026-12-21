@@ -17,6 +17,7 @@
 #define BAR_REST    (BACKGROUND_RED)                                                               // 进度条剩余部分：暗红
 #define BANNER_ATTR (BACKGROUND_RED | BACKGROUND_INTENSITY | WHITE_TEXT)                           // 结算横幅：红底白字
 #define INFO_ATTR   (BACKGROUND_BLUE | BACKGROUND_INTENSITY | WHITE_TEXT)                          // 结算信息条：蓝底白字
+#define OBSTACLE_ATTR (BACKGROUND_INTENSITY | FOREGROUND_RED | FOREGROUND_GREEN | FOREGROUND_BLUE)// 障碍物颜色：灰色背景
 
 // 从指定列开始写一段 ASCII 文本
 static void PutTextAt(CHAR_INFO *row, int col, const char *text)
@@ -66,11 +67,54 @@ static void DrawCell(CHAR_INFO frame[][WIDTH], int x, int y, unsigned short colo
 }
 
 // 地图编号转 ASCII 名称
-// 用 int 取值而不是比较枚举名，这样队友把 MapType 改名也不影响本文件编译
-// 约定：0 = 经典地图，1 = 穿墙地图（与 map.h 的枚举顺序一致）
-static const char *MapName(int mode)
+// 使用 map.h 中实际定义的六种 MapMode
+static const char *MapName(MapMode mode)
 {
-    return (mode == 1) ? "WRAP" : "CLASSIC";
+    switch (mode)
+    {
+        case CLASSIC:
+            return "CLASSIC";
+
+        case WRAP:
+            return "WRAP";
+
+        case ISLAND:
+            return "ISLAND";
+
+        case TOWER:
+            return "TOWER";
+
+        case CORRIDOR:
+            return "CORRIDOR";
+
+        case CROSSROAD:
+            return "CROSSROAD";
+
+        default:
+            return "UNKNOWN";
+    }
+}
+
+// 绘制当前地图中的障碍物
+// 每个障碍物逻辑格仍然占用两个控制台字符
+static void DrawObstacles(CHAR_INFO frame[][WIDTH],
+                          const GameMap *map)
+{
+    int x, y;
+
+    if (map == NULL)
+        return;
+
+    for (y = 0; y < MAP_HEIGHT; ++y)
+    {
+        for (x = 0; x < MAP_WIDTH; ++x)
+        {
+            if (map->obstacle[y][x])
+            {
+                DrawCell(frame, x, y, OBSTACLE_ATTR);
+            }
+        }
+    }
 }
 
 // 底部红色倒计时进度条：按 redMs / RED_MS 的比例把整行涂满
@@ -121,57 +165,81 @@ static void DrawStateBanner(CHAR_INFO frame[][WIDTH], const Game *game)
 void RenderGame(const Game *game)
 {
     CHAR_INFO frame[HEIGHT][WIDTH];
+    GameMap map;
+
     char status[96];
     int x, y;
 
     if (!game)
         return;
 
+    
+    // 根据当前蛇的地图模式初始化地图数据
+    // 获取当前地图的障碍物布局，不修改原有游戏数据
+    InitMap(&map, game->snake.mode);
+
     // 1. 整屏先填空格，上一帧的蛇尾、变短的数字都会被自然覆盖
     for (y = 0; y < HEIGHT; ++y)
+    {
         for (x = 0; x < WIDTH; ++x)
         {
             frame[y][x].Char.UnicodeChar = L' ';
             frame[y][x].Attributes = WHITE_TEXT;
         }
+    }
 
     // 2. 边框：左右竖线，上下横线，四角用 +
     for (y = 0; y <= MAP_HEIGHT + 1; ++y)
+    {
         for (x = 0; x < WIDTH; ++x)
         {
             int side = (x == 0 || x == WIDTH - 1);
+
             if (y == 0 || y == MAP_HEIGHT + 1)
                 frame[y][x].Char.UnicodeChar = side ? L'+' : L'-';
             else if (side)
                 frame[y][x].Char.UnicodeChar = L'|';
         }
+    }
 
-    // 3. 白色食物：始终存在
-    DrawCell(frame, game->food.x, game->food.y, FOOD_WHITE);         // 原来是红底，现在改成亮白底
+    
+    // 3. 绘制当前地图的障碍物
+    // 必须在食物和蛇之前绘制，避免覆盖食物或蛇的显示
+    DrawObstacles(frame, &map);
 
-    // 【新增】红色食物：只有 redMs > 0 才画，超时后队友把 redMs 置 0，这里自然就不画了
+    // 4. 白色食物：始终存在
+    DrawCell(frame, game->food.x, game->food.y, FOOD_WHITE);
+
+    // 5. 红色食物：只有 redMs > 0 才画
+    // 超时后 redMs 置 0，这里自然就不画了
     if (game->redMs > 0)
         DrawCell(frame, game->red.x, game->red.y, FOOD_RED);
 
-    // 4. 蛇：头亮绿，身体暗绿
+    // 6. 蛇：头亮绿，身体暗绿
     for (const SnakeNode *p = game->snake.head; p; p = p->next)
     {
         int head = (p == game->snake.head);
-        DrawCell(frame, p->x, p->y, BACKGROUND_GREEN | (head ? BACKGROUND_INTENSITY : 0));
+
+        DrawCell(frame, p->x, p->y,
+                 BACKGROUND_GREEN | (head ? BACKGROUND_INTENSITY : 0));
     }
 
-    // 5. 状态行：分数 / 长度 / 地图 / 难度 / 速度
+    // 7. 状态行：分数 / 长度 / 地图 / 难度 / 速度
     snprintf(status, sizeof status, "SCORE %d  LEN %d  %s  LV%d  %dMS",
-             game->score, game->snake.length, MapName((int)game->snake.mode),
+             game->score, game->snake.length,
+             MapName(game->snake.mode),
              game->difficulty, game->speed);
 
     // 红食物在场时，把“现在吃掉能得多少分”也显示出来
     if (game->redMs > 0)
     {
         char red[32];
+
         snprintf(red, sizeof red, "   RED +%d", RedPoints(game->redMs));
+
         strncat(status, red, sizeof(status) - strlen(status) - 1);
     }
+
     PutTextAt(frame[HEIGHT - 2], 0, status);
 
     // 右下角操作提示
@@ -183,17 +251,32 @@ void RenderGame(const Game *game)
     // 暂停 / 结算的居中提示
     DrawStateBanner(frame, game);
 
-    // 6. 一次性写整块画面：不移动光标、不触发换行滚屏
-    COORD size = {WIDTH, HEIGHT}, origin = {0, 0};
+    // 8. 一次性写整块画面：不移动光标、不触发换行滚屏
+    COORD size = {WIDTH, HEIGHT};
+    COORD origin = {0, 0};
+
     int left, top;
+
     FramePosition(&left, &top);                                      // 由 console.c 计算居中的左上角
-    SMALL_RECT rect = {left, top, left + WIDTH - 1, top + HEIGHT - 1};
+
+    SMALL_RECT rect = {
+        left,
+        top,
+        left + WIDTH - 1,
+        top + HEIGHT - 1
+    };
+
     if (!WriteConsoleOutputW(GetStdHandle(STD_OUTPUT_HANDLE),
                              &frame[0][0], size, origin, &rect))
     {
         static int warned = 0;
+
         if (!warned)
-            fprintf(stderr, "Console write failed (%lu)\n", (unsigned long)GetLastError());
-        warned = 1;
+        {
+            fprintf(stderr, "Console write failed (%lu)\n",
+                    (unsigned long)GetLastError());
+
+            warned = 1;
+        }
     }
 }
