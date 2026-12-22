@@ -1341,8 +1341,6 @@ SettingResult SettingRun(int *mapIndex, int *level,
                 /* 播放速度切换音效 */
                 SoundPlay(SOUND_MENU_MOVE);
 
-                FreeSettingBuffer();
-                
                 RenderSpeed();
                 FlushSettingBuffer();
             }
@@ -1354,6 +1352,8 @@ SettingResult SettingRun(int *mapIndex, int *level,
             
                 *level = g_selectedLevel;
             
+                FreeSettingBuffer();
+                
                 RestoreConsoleCursor();
             
                 return SETTING_CONFIRM;
