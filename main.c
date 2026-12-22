@@ -17,6 +17,42 @@
 #include "name.h"  // 玩家名称输入模块
 #include "map.h"   // 地图模式定义
 
+/* ================= 游戏进度管理 ================= */
+
+/*
+ * 功能：判断是否存在可以继续的游戏
+ *
+ * 返回1：存在游戏进度
+ * 返回0：不存在游戏进度
+ */
+static int HasSavedGame(const Game *game)
+{
+    return game != NULL &&
+           game->snake.head != NULL &&
+           game->state == STATE_PAUSED;
+}
+
+/*
+ * 功能：释放当前游戏占用的内存
+ * 并清空所有游戏进度
+ */
+static void ClearSavedGame(Game *game)
+{
+    if (game == NULL)
+    {
+        return;
+    }
+
+    /* 释放蛇身双向链表 */
+    FreeSnake(&game->snake);
+
+    /* 清空整个游戏结构体 */
+    *game = (Game){0};
+
+    /* 恢复为菜单状态 */
+    game->state = STATE_MENU;
+}
+
 /*
  * 功能：处理玩家的方向输入
  *
@@ -179,9 +215,8 @@ static void DrawFrame(const Game *game)
 }
 
 /* 一次移动期间最多成功转向一次。暂停不会重置这个限制。 */
-static void PlayRound(Game *game)
+static void PlayRound(Game *game, int *turned)
 {
-    int turned = 0;
     /* 进入游戏时清除原有菜单 */
     ClearScreen();
     
@@ -219,9 +254,10 @@ static void PlayRound(Game *game)
             ClearScreen();
             DrawFrame(game);
         }
+        /* 按 ESC 保留游戏进度并返回主菜单 */
         if (key == INPUT_EXIT)
         {
-            game->state = STATE_MENU;
+            game->state = STATE_PAUSED;
             return;
         }
         if (key == INPUT_PAUSE)
@@ -235,12 +271,12 @@ static void PlayRound(Game *game)
             continue;
 
         if (!turned)
-            turned = HandleDirection(&game->snake, key);
+            *turned = HandleDirection(&game->snake, key);
 
         if (GetTickCount() - lastMove >= (DWORD)game->speed)
         {
             UpdateGame(game);
-            turned = 0;
+            *turned = 0;
             if (game->state == STATE_PLAYING)
                 DrawFrame(game);
             lastMove = GetTickCount();
@@ -295,57 +331,151 @@ static void ShowRank(RankTable *ranks)
     }
 }
 
-/* 每局只结算一次。当前地图没有障碍物，填满所有格子即获胜。 */
-static void RunGame(RankTable *ranks, const wchar_t *playerName) {
-    Game game = {0};
+/*
+ * 功能：确认是否放弃当前游戏进度
+ *
+ * 返回1：确认放弃
+ * 返回0：取消操作
+ */
+static int ConfirmNewGame(void)
+{
+    const wchar_t *options[] =
+    {
+        L"取消",
+        L"确认开始新游戏"
+    };
 
+    int result = ChooseSetting(
+        L"开始新游戏将丢失当前进度",
+        options,
+        2,
+        0
+    );
+
+    return result == 1;
+}
+
+/*
+ * 功能：开始新游戏或继续原有游戏
+ *
+ * game：游戏对象
+ * ranks：排行榜
+ * playerName：玩家名称
+ * resume：是否继续游戏
+ * turned：本次移动前是否已经转向
+ */
+static void RunGame(Game *game, RankTable *ranks,
+                    const wchar_t *playerName,
+                    int resume, int *turned)
+{
     MapMode mode;
     int level;
 
-    if (!ChooseGameSettings(&mode, &level))
-        return;
+    /* ================= 继续游戏 ================= */
 
-    /* 加载当前地图对应的排行榜 */
+    if (resume)
+    {
+        /* 没有游戏进度 */
+        if (!HasSavedGame(game))
+        {
+            return;
+        }
+
+        /* 恢复原有地图和难度 */
+        mode = game->map.mode;
+        level = game->difficulty;
+
+        /* 恢复游戏运行状态 */
+        game->state = STATE_PLAYING;
+    }
+
+    /* ================= 开始新游戏 ================= */
+
+    else
+    {
+        /* 选择地图和难度 */
+        if (!ChooseGameSettings(&mode, &level))
+        {
+            return;
+        }
+
+        /* 存在原有进度时进行确认 */
+        if (HasSavedGame(game))
+        {
+            if (!ConfirmNewGame())
+            {
+                return;
+            }
+        }
+
+        /* 清除旧游戏进度 */
+        ClearSavedGame(game);
+
+        /* 初始化新游戏 */
+        InitGame(game, mode, level);
+
+        *turned = 0;
+    }
+
+    /* 加载当前地图排行榜 */
     RankLoad(ranks, RankFileForMap(mode));
 
-    /* 初始化游戏 */
-    InitGame(&game, mode, level);
+    /* ================= 游戏循环 ================= */
 
-    while (game.snake.head != NULL)
+    while (game->snake.head != NULL)
     {
-        PlayRound(&game);
-        if (game.state != STATE_GAMEOVER &&
-        game.state != STATE_WIN)
-            break;
-        
-        /* 将本局成绩加入排行榜 */
-        RankAdd(ranks, playerName, game.score);
+        /* 运行一局游戏 */
+        PlayRound(game, turned);
 
-        /* 保存到当前地图对应的排行榜文件 */
+        /* ESC 返回菜单，保留游戏进度 */
+        if (game->state == STATE_PAUSED)
+        {
+            return;
+        }
+
+        /* 检查游戏结束状态 */
+        if (game->state != STATE_GAMEOVER &&
+            game->state != STATE_WIN)
+        {
+            break;
+        }
+
+        /* 保存本局成绩 */
+        RankAdd(ranks, playerName, game->score);
+
         RankSave(ranks, RankFileForMap(mode));
-        
-        /* 绘制游戏结算界面 */
-        DrawFrame(&game);
 
-        /* ESC返回主菜单，Enter重新开始 */
+        /* 绘制游戏结束界面 */
+        DrawFrame(game);
+
+        /* ESC 返回主菜单 */
         if (WaitForChoice() == INPUT_EXIT)
+        {
             break;
+        }
 
-        /* 释放上一局的蛇身链表 */
-        FreeSnake(&game.snake);
+        /* ENTER 重新开始 */
+        ClearSavedGame(game);
 
-        /* 保留原来的地图和难度，重新初始化 */
-        InitGame(&game, mode, level);
+        InitGame(game, mode, level);
 
+        *turned = 0;
     }
-    if (game.snake.head == NULL)
+
+    /* ================= 初始化失败处理 ================= */
+
+    if (game->snake.head == NULL)
     {
         puts("Snake initialization failed. ENTER / ESC: Menu");
+
         WaitForChoice();
     }
-    FreeSnake(&game.snake);
-}
 
+    /* 游戏正常结束，释放内存 */
+    ClearSavedGame(game);
+
+    *turned = 0;
+}
 /* 仅尝试一次。使用系统目录和宽字符路径，兼容中文及空格。 */
 static int StartConsoleHost(void)
 {
@@ -406,6 +536,12 @@ int main(int argc, char **argv)
     /* 初始化排行榜 */
     RankTable ranks = {0};
 
+    /* 保存当前游戏进度 */
+    Game game = {0};
+
+    /* 保存本次移动的转向状态 */
+    int turned = 0;
+
     /* 保存原控制台编码 */
     UINT oldPage = GetConsoleOutputCP();
 
@@ -439,33 +575,56 @@ int main(int argc, char **argv)
         return 0;
     }
 
-    /* 主菜单循环 */
+    /* ================= 主菜单循环 ================= */
+
     for (;;)
     {
-        /* 将当前玩家名称传递给主菜单 */
+        /* 更新继续游戏选项的可用状态 */
+        MenuSetCanContinue(HasSavedGame(&game));
+    
         MenuState choice = ChooseMenu(playerName);
-
+    
         /* 退出游戏 */
         if (choice == MENU_EXIT)
+        {
             break;
-
-        /* 开始游戏 */
+        }
+    
+        /* 开始新游戏 */
         if (choice == MENU_START)
         {
-            RunGame(&ranks, playerName);
+            RunGame(&game,
+                    &ranks,
+                    playerName,
+                    0,
+                    &turned);
         }
-
+    
+        /* 继续游戏 */
+        else if (choice == MENU_CONTINUE)
+        {
+            RunGame(&game,
+                    &ranks,
+                    playerName,
+                    1,
+                    &turned);
+        }
+    
         /* 查看排行榜 */
         else if (choice == MENU_RANK)
         {
             ShowRank(&ranks);
         }
-
-        /* 修改当前玩家名称 */
-        else if (choice == MENU_RENAME) {
+    
+        /* 修改玩家名称 */
+        else if (choice == MENU_RENAME)
+        {
             ChangePlayerName(playerName);
         }
     }
+    
+    /* 退出程序前释放游戏内存 */
+    ClearSavedGame(&game);
 
     /* 清理并恢复控制台环境 */
     ClearScreen();
