@@ -9,6 +9,7 @@
 #include "rank.h"
 #include "map.h"
 #include "game.h"
+#include "sound.h"
 
 /* ================= 设置界面配置 ================= */
 
@@ -784,10 +785,81 @@ static void RenderStartButton(void)
     SetColor(7);
 }
 
+/* ================= 玩家信息绘制 ================= */
+
+/*
+ * 功能：显示当前玩家名称
+ */
+static void RenderPlayerInfo(const wchar_t *playerName)
+{
+    wchar_t name[NAME_LEN];
+
+    wchar_t line[64];
+
+    /* 判断玩家名称是否合法 */
+    if (playerName == NULL ||
+        playerName[0] == L'\0')
+    {
+        playerName = L"未命名";
+    }
+
+    /* 限制玩家名称显示宽度 */
+    FormatRankName(
+        name,
+        NAME_LEN,
+        playerName,
+        18
+    );
+
+    /* 格式化玩家信息 */
+    swprintf(
+        line,
+        64,
+        L"当前玩家：%ls",
+        name
+    );
+
+    /* 使用亮绿色显示玩家名称 */
+    SetColor(10);
+
+    /* 输出玩家信息 */
+    PutText(19, 1, line);
+
+    /* 恢复默认颜色 */
+    SetColor(7);
+}
+
+/* ================= 音效状态显示 ================= */
+
+/*
+ * 功能：显示当前音效开启或关闭状态
+ */
+static void RenderSoundStatus(void)
+{
+    /* 判断当前音效状态 */
+    if (SoundIsEnabled())
+    {
+        /* 开启状态：亮绿色 */
+        SetColor(10);
+
+        PutText(61, 0, L"F5 音效：开启");
+    }
+    else
+    {
+        /* 关闭状态：灰色 */
+        SetColor(8);
+
+        PutText(61, 0, L"F5 音效：关闭");
+    }
+
+    /* 恢复默认颜色 */
+    SetColor(7);
+}
+
 /* ================= 整体界面绘制 ================= */
 
 // 绘制设置界面
-static void SettingRender(void)
+static void SettingRender(const wchar_t *playerName)
 {
     ClearScreen();
 
@@ -825,9 +897,21 @@ static void SettingRender(void)
 
     SetColor(7);
 
+    /* 左侧标题 */
     PutText(2, 1, L"游戏设置");
+
+    /* 显示玩家名称 */
+    RenderPlayerInfo(playerName);
+
+    /* 显示音效状态 */
+    RenderSoundStatus();
+
+    /* 右侧提示 */
+    SetColor(7);
+
     PutText(55, 1, L"请选择地图和初始速度");
 
+    /* 绘制六张地图 */
     RenderAllMaps();
 
     RenderSettingRank();
@@ -877,31 +961,49 @@ static void HandleMapKey(InputKey key)
     LoadSettingRank(g_selectedMap);
 }
 
-// 鼠标点击地图卡片
+/*
+ * 功能：处理鼠标点击地图卡片
+ *
+ * 返回1：地图发生变化
+ * 返回0：地图没有变化
+ */
 static int HandleMapMouse(const MouseInput *mouse)
 {
+    /* 检查鼠标事件 */
     if (mouse == NULL ||
         mouse->type != MOUSE_LEFT_CLICK)
+    {
         return 0;
+    }
 
+    /* 遍历六张地图 */
     for (int i = 0; i < MAP_COUNT; i++)
     {
+        /* 获取地图所在行列 */
         int row = i / 3;
         int col = i % 3;
 
+        /* 获取地图卡片左上角坐标 */
         int x = g_cardX[col];
         int y = g_cardY[row];
 
+        /* 判断鼠标是否位于卡片内部 */
         if (mouse->x >= x &&
             mouse->x < x + CARD_WIDTH &&
             mouse->y >= y &&
             mouse->y < y + CARD_HEIGHT)
         {
-            if (g_selectedMap != i)
+            /* 重复点击当前地图 */
+            if (g_selectedMap == i)
             {
-                g_selectedMap = i;
-                LoadSettingRank(g_selectedMap);
+                return 0;
             }
+
+            /* 更新当前地图编号 */
+            g_selectedMap = i;
+
+            /* 加载对应地图排行榜 */
+            LoadSettingRank(g_selectedMap);
 
             return 1;
         }
@@ -980,7 +1082,8 @@ static int HandleStartMouse(const MouseInput *mouse)
 /* ================= 设置界面主函数 ================= */
 
 // 设置界面入口
-SettingResult SettingRun(int *mapIndex, int *level)
+SettingResult SettingRun(int *mapIndex, int *level, 
+                         const wchar_t *playerName)
 {
     if (mapIndex == NULL || level == NULL)
         return SETTING_CANCEL;
@@ -993,7 +1096,7 @@ SettingResult SettingRun(int *mapIndex, int *level)
 
     HideCursor();
 
-    SettingRender();
+    SettingRender(playerName);
 
     while (1)
     {
@@ -1004,6 +1107,28 @@ SettingResult SettingRun(int *mapIndex, int *level)
         MouseInput mouse;
 
         int needRender = 0;
+
+        /* F5：开启或关闭音效 */
+        if (key == INPUT_SOUND)
+        {
+            /* 切换音效状态 */
+            SoundSetEnabled(!SoundIsEnabled());
+        
+            /* 开启音效时播放确认音 */
+            if (SoundIsEnabled())
+            {
+                SoundPlay(SOUND_CONFIRM);
+            }
+        
+            /* 窗口足够大时局部更新音效状态 */
+            if (g_view.Right - g_view.Left + 1 >= SETTING_WIDTH &&
+                g_view.Bottom - g_view.Top + 1 >= SETTING_HEIGHT)
+            {
+                RenderSoundStatus();
+            }
+        
+            continue;
+        }
 
         /* F2：缩小显示 */
         if (key == INPUT_ZOOM_OUT)
@@ -1040,7 +1165,7 @@ SettingResult SettingRun(int *mapIndex, int *level)
         /* 检查控制台尺寸变化 */
         if (DisplayChanged() || needRender)
         {
-            SettingRender();
+            SettingRender(playerName);
         
             continue;
         }
@@ -1063,13 +1188,23 @@ SettingResult SettingRun(int *mapIndex, int *level)
             return SETTING_CONFIRM;
         }
 
-        // 键盘切换地图
+       /* ================= 键盘切换地图 ================= */
+
+        /* 保存切换前的地图编号 */
         int oldMap = g_selectedMap;
 
+        /* 处理键盘地图选择 */
         HandleMapKey(key);
 
+        /* 地图发生变化 */
         if (oldMap != g_selectedMap)
+        {
+            /* 播放切换音效 */
+            SoundPlay(SOUND_MENU_MOVE);
+        
+            /* 更新设置界面 */
             needRender = 1;
+        }
 
         // 鼠标输入
         /* 处理鼠标点击事件 */
@@ -1083,12 +1218,19 @@ SettingResult SettingRun(int *mapIndex, int *level)
             /* 点击地图卡片 */
             if (HandleMapMouse(&mouse))
             {
+                /* 播放地图切换音效 */
+                SoundPlay(SOUND_MENU_MOVE);
+            
+                /* 刷新设置界面 */
                 needRender = 1;
             }
         
             /* 点击速度档位，仅刷新速度条 */
             if (HandleSpeedMouse(&mouse))
             {
+                /* 播放速度切换音效 */
+                SoundPlay(SOUND_MENU_MOVE);
+
                 RenderSpeed();
             }
         
@@ -1110,6 +1252,6 @@ SettingResult SettingRun(int *mapIndex, int *level)
             needRender = 1;
 
         if (needRender)
-            SettingRender();
+            SettingRender(playerName);
     }
 }
