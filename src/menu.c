@@ -79,10 +79,12 @@ void MenuRender(MenuState State, const wchar_t *playerName)
     const wchar_t *options[MENU_COUNT] =
     {
         L"开始游戏",
+        L"继续游戏",
+        L"玩法说明",
         L"查看排行榜",
         L"修改名称",
         L"退出游戏"
-    };    
+    };   
     
     CenterLine(out, view, top, bar);
     
@@ -92,9 +94,16 @@ void MenuRender(MenuState State, const wchar_t *playerName)
 
     /* 创建缓冲区，用于存放玩家名称显示文字 */
     wchar_t playerInfo[64];
-    
-    /* 将提示文字和玩家名称组合成一个宽字符串 */
-    swprintf(playerInfo, 64, L"当前玩家：%ls", playerName);
+   
+    // 玩家名称空指针保护
+    if (playerName != NULL)
+    {
+        swprintf(playerInfo, 64, L"当前玩家：%ls", playerName);
+    }
+    else
+    {
+        swprintf(playerInfo, 64, L"当前玩家：未命名");
+    }
     
     /* 在标题下方居中显示当前玩家名称 */
     CenterLine(out, view, top + 3, playerInfo);
@@ -134,6 +143,12 @@ void MenuRender(MenuState State, const wchar_t *playerName)
 //输入处理菜单
 void MenuHandleInput(MenuState *State,InputKey key)
 {
+    // 参数保护，防止空指针访问
+    if (State == NULL)
+    {
+        return;
+    }
+
     switch (key)
     {
         case INPUT_UP://按下上移键
