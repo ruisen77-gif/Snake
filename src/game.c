@@ -78,6 +78,9 @@ void InitGame(Game *game, MapMode mode, int level)
     /* 设置地图类型 */
     game->snake.mode = mode;
 
+    /* 初始化当前游戏地图 */
+    InitMap(&game->map, mode);
+
     /* 计算初始移动间隔 */
     game->speed = SpeedFor(level, 0);
 
@@ -88,7 +91,8 @@ void InitGame(Game *game, MapMode mode, int level)
     game->state = STATE_PLAYING;
     
     /* 生成第一个白色食物 */
-    if(!GenerateFood(&game->food, &game->snake, NULL)) {
+    if(!GenerateFood(&game->food, &game->snake, 
+                     NULL, &game->map)) {
         game->state = STATE_WIN;
     }
 }    
@@ -167,7 +171,8 @@ void UpdateGame(Game *game)
     game->speed = SpeedFor(game->difficulty, game->eaten);
 
     /* 10. 判断是否获得胜利 */
-    if (game->snake.length == MAP_WIDTH * MAP_HEIGHT) {
+    if (game->snake.length >=
+        GetAvailableCellCount(&game->map)) {
         game->state = STATE_WIN;
         return;
     }
@@ -181,7 +186,8 @@ void UpdateGame(Game *game)
     const Food *exclude = game->redMs > 0 ? &game->red : NULL;
 
     /* 13. 重新生成白色食物 */
-    if (!GenerateFood(&game->food, &game->snake, exclude)) {
+    if (!GenerateFood(&game->food, &game->snake, 
+                      exclude, &game->map)) {
         /* 只剩红色食物占据的空格时，将其转换为白色食物 */
         game->food = game->red;
         game->redMs = 0;
@@ -190,7 +196,8 @@ void UpdateGame(Game *game)
     /* 14. 判断是否满足红色食物生成条件 */
     if (game->redMs == 0 && game->whiteCount % RED_EVERY == 0) {
         /* 生成红色食物并避开白色食物 */
-        if (GenerateFood(&game->red, &game->snake, &game->food)) {
+        if (GenerateFood(&game->red, &game->snake, 
+                         &game->food, &game->map)) {
             /* 启动8秒倒计时 */
             game->redMs = RED_MS;
         }

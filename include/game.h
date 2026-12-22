@@ -19,6 +19,7 @@ typedef enum {
 
 //游戏的数据
 typedef struct {
+    GameMap map;        //当前游戏地图
     Snake snake;        //蛇
     Food food;          //白色普通食物
     Food red;           //红色特殊食物
