@@ -40,4 +40,7 @@ int ChooseSetting(const wchar_t *title, const wchar_t *items[],
 /* 设置继续游戏选项是否可用 */
 void MenuSetCanContinue(int enabled);
 
+/* 显示游戏玩法说明 */
+void ShowHelp(void);
+
 #endif
