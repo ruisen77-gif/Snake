@@ -7,31 +7,66 @@
 #include "console.h"
 #include "input.h"
 #include "rank.h"
+#include "map.h"
+#include "game.h"
 
 /* ================= 设置界面配置 ================= */
 
-
-// 六张地图的显示名称
-// 内部编号保持与地图数组下标一致
-static const wchar_t *g_mapNames[6] =
-{
-    L"方寸围城",
-    L"环游原野",
-    L"四角群岛",
-    L"双塔长廊",
-    L"折角回廊",
-    L"交错栈道"
-};
-
-// 五档速度对应的初始移动间隔
-static const int g_speedValues[5] =
-{
-    280, 240, 200, 160, 120
-};
-
-// 地图卡片坐标
+/* 地图卡片尺寸 */
 #define CARD_WIDTH  16
-#define CARD_HEIGHT 8
+#define CARD_HEIGHT 9
+
+/* 地图缩略图尺寸 */
+#define PREVIEW_WIDTH  14
+#define PREVIEW_HEIGHT 5
+
+/* ================= 排行榜布局 ================= */
+
+#define RANK_X       55
+#define RANK_Y       3
+#define RANK_WIDTH   28
+#define RANK_HEIGHT  18
+
+/* ================= 开始按钮布局 ================= */
+
+#define START_X      59
+#define START_Y      23
+#define START_WIDTH  20
+#define START_HEIGHT 3
+
+/* ================= 设置界面整体布局 ================= */
+
+/* 原始布局占用范围：第2～82列，第0～26行 */
+#define SETTING_LEFT    2
+#define SETTING_TOP     0
+
+#define SETTING_WIDTH   81
+#define SETTING_HEIGHT  27
+
+/* ================= 速度条布局 ================= */
+
+/* 速度条起始坐标 */
+#define SPEED_X 2
+#define SPEED_Y 23
+
+/* 每个色块的宽度 */
+#define SPEED_BLOCK_WIDTH 9
+
+/* 每个色块的高度 */
+#define SPEED_BLOCK_HEIGHT 1
+
+/* 色块之间的间距 */
+#define SPEED_GAP 1
+
+/* 速度档位数量 */
+#define SPEED_COUNT (LEVEL_MAX - LEVEL_MIN + 1)
+
+/* 已选中的色块：亮绿色 */
+#define SPEED_ACTIVE \
+    (BACKGROUND_GREEN | BACKGROUND_INTENSITY)
+
+/* 未选中的色块：灰色 */
+#define SPEED_INACTIVE BACKGROUND_INTENSITY
 
 static const int g_cardX[3] = { 2, 19, 36 };
 static const int g_cardY[2] = { 3, 12 };
@@ -46,6 +81,12 @@ static RankTable g_settingRank;
 // 当前控制台可视区域
 static SMALL_RECT g_view;
 
+/* 设置界面水平偏移量 */
+static int g_offsetX = 0;
+
+/* 设置界面垂直偏移量 */
+static int g_offsetY = 0;
+
 /* ================= 控制台绘制工具 ================= */
 
 // 设置文字颜色
@@ -56,49 +97,134 @@ static void SetColor(WORD color)
     SetConsoleTextAttribute(output, color);
 }
 
-// 在指定位置输出宽字符
-// 坐标以控制台当前可视区域左上角为原点
+/*
+ * 功能：在指定逻辑坐标输出文本
+ * 自动应用设置界面的居中偏移量
+ */
 static void PutText(int x, int y, const wchar_t *str)
 {
     HANDLE output = GetStdHandle(STD_OUTPUT_HANDLE);
+
     COORD pos;
+
     DWORD written;
 
+    /* 检查字符串 */
     if (str == NULL)
+    {
         return;
+    }
 
-    pos.X = (SHORT)(g_view.Left + x);
-    pos.Y = (SHORT)(g_view.Top + y);
+    /* 应用居中偏移量 */
+    int drawX = x + g_offsetX;
+    int drawY = y + g_offsetY;
 
-    if (pos.X < 0 || pos.Y < 0)
+    /* 获取可见窗口尺寸 */
+    int width = g_view.Right - g_view.Left + 1;
+    int height = g_view.Bottom - g_view.Top + 1;
+
+    /* 防止起始坐标越界 */
+    if (drawX < 0 || drawX >= width ||
+        drawY < 0 || drawY >= height)
+    {
         return;
+    }
 
+    /* 计算本行还可以显示多少列 */
+    int available = width - drawX;
+
+    int cells = 0;
+    int count = 0;
+
+    /* 限制输出宽度，避免文字自动换行 */
+    while (str[count] != L'\0')
+    {
+        int charWidth =
+            (str[count] <= 127) ? 1 : 2;
+
+        if (cells + charWidth > available)
+        {
+            break;
+        }
+
+        cells += charWidth;
+
+        count++;
+    }
+
+    if (count == 0)
+    {
+        return;
+    }
+
+    /* 转换成控制台缓冲区坐标 */
+    pos.X = (SHORT)(g_view.Left + drawX);
+    pos.Y = (SHORT)(g_view.Top + drawY);
+
+    /* 设置输出位置 */
     if (!SetConsoleCursorPosition(output, pos))
+    {
         return;
+    }
 
+    /* 输出宽字符文本 */
     WriteConsoleW(
         output,
         str,
-        (DWORD)wcslen(str),
+        (DWORD)count,
         &written,
         NULL
     );
 }
 
-// 获取当前控制台可视区域
+/*
+ * 功能：获取当前控制台可见区域
+ * 并计算设置界面的居中偏移量
+ */
 static int UpdateView(void)
 {
     HANDLE output = GetStdHandle(STD_OUTPUT_HANDLE);
+
     CONSOLE_SCREEN_BUFFER_INFO info;
 
+    /* 获取控制台信息 */
     if (!GetConsoleScreenBufferInfo(output, &info))
+    {
         return 0;
+    }
 
+    /* 保存可见窗口区域 */
     g_view = info.srWindow;
+
+    /* 计算窗口宽度和高度 */
+    int width = g_view.Right - g_view.Left + 1;
+
+    int height = g_view.Bottom - g_view.Top + 1;
+
+    /* 计算水平居中偏移量 */
+    if (width >= SETTING_WIDTH)
+    {
+        g_offsetX = (width - SETTING_WIDTH) / 2
+                    - SETTING_LEFT;
+    }
+    else
+    {
+        g_offsetX = -SETTING_LEFT;
+    }
+
+    /* 计算垂直居中偏移量 */
+    if (height >= SETTING_HEIGHT)
+    {
+        g_offsetY = (height - SETTING_HEIGHT) / 2
+                    - SETTING_TOP;
+    }
+    else
+    {
+        g_offsetY = -SETTING_TOP;
+    }
 
     return 1;
 }
-
 /* ================= 排行榜处理 ================= */
 
 // 根据当前选择的地图加载排行榜
@@ -117,121 +243,424 @@ static void LoadSettingRank(int mapIndex)
     }
 }
 
-// 绘制右侧排行榜
+/*
+ * 功能：绘制矩形边框
+ *
+ * x、y：左上角坐标
+ * width：边框宽度
+ * height：边框高度
+ * color：边框颜色
+ */
+static void DrawBox(int x, int y,
+                    int width, int height,
+                    WORD color)
+{
+    wchar_t line[128];
+
+    /* 检查边框尺寸 */
+    if (width < 2 || width >= 128 || height < 2)
+    {
+        return;
+    }
+
+    /* 设置边框颜色 */
+    SetColor(color);
+
+    /* 构造横向边框 */
+    line[0] = L'+';
+
+    for (int i = 1; i < width - 1; i++)
+    {
+        line[i] = L'-';
+    }
+
+    line[width - 1] = L'+';
+
+    line[width] = L'\0';
+
+    /* 绘制顶部边框 */
+    PutText(x, y, line);
+
+    /* 绘制底部边框 */
+    PutText(x, y + height - 1, line);
+
+    /* 绘制左右边框 */
+    for (int i = 1; i < height - 1; i++)
+    {
+        PutText(x, y + i, L"|");
+
+        PutText(x + width - 1,
+                y + i,
+                L"|");
+    }
+
+    /* 恢复默认颜色 */
+    SetColor(7);
+}
+
+/*
+ * 功能：根据控制台显示宽度截取玩家名称
+ *
+ * 常用中文字符按2列计算
+ * ASCII字符按1列计算
+ */
+static void FormatRankName(wchar_t *dest,
+                           int capacity,
+                           const wchar_t *name,
+                           int maxWidth)
+{
+    int width = 0;
+    int i = 0;
+
+    if (dest == NULL || capacity <= 0)
+    {
+        return;
+    }
+
+    dest[0] = L'\0';
+
+    if (name == NULL)
+    {
+        return;
+    }
+
+    while (i < capacity - 1 && name[i] != L'\0')
+    {
+        int charWidth;
+
+        /* 估算字符显示宽度 */
+        charWidth = (name[i] <= 127) ? 1 : 2;
+
+        /* 超出显示范围则停止 */
+        if (width + charWidth > maxWidth)
+        {
+            break;
+        }
+
+        dest[i] = name[i];
+
+        width += charWidth;
+
+        i++;
+    }
+
+    /* 添加字符串结束标志 */
+    dest[i] = L'\0';
+}
+
+/*
+ * 功能：绘制设置界面右侧排行榜
+ */
 static void RenderSettingRank(void)
 {
     wchar_t line[128];
 
-    int x = 55;
-    int y = 3;
+    wchar_t name[NAME_LEN];
+
+    int x = RANK_X;
+    int y = RANK_Y;
+
+    /* ================= 外部边框 ================= */
+
+    DrawBox(x, y,
+            RANK_WIDTH,
+            RANK_HEIGHT,
+            11);
+
+    /* ================= 排行榜标题 ================= */
 
     SetColor(11);
 
-    PutText(x, y++, L"+--------------------------+");
-    PutText(x, y++, L"|       当前地图 TOP10      |");
-    PutText(x, y++, L"+--------------------------+");
+    PutText(x + 7, y + 1,
+            L"当前地图 TOP10");
 
-    SetColor(7);
+    PutText(x + 1, y + 2,
+            L"--------------------------");
+
+    /* ================= 当前地图 ================= */
+
+    SetColor(14);
 
     swprintf(
         line,
         128,
-        L"| 地图：%ls",
-        g_mapNames[g_selectedMap]
+        L"地图：%ls",
+        GetMapName((MapMode)g_selectedMap)
     );
 
-    PutText(x, y++, line);
+    PutText(x + 7, y + 3, line);
 
-    PutText(x, y++, L"| 排名     玩家       分数");
-    PutText(x, y++, L"|--------------------------");
+    /* ================= 表头 ================= */
+
+    SetColor(7);
+
+    PutText(x + 2,  y + 4, L"排名");
+
+    PutText(x + 10, y + 4, L"玩家");
+
+    PutText(x + 21, y + 4, L"分数");
+
+    SetColor(11);
+
+    PutText(x + 1, y + 5,
+            L"--------------------------");
+
+    /* ================= 排行榜数据 ================= */
 
     for (int i = 0; i < RANK_MAX; i++)
     {
-        if (i < g_settingRank.valid_num)
+        int row = y + 6 + i;
+
+        /* 前三名使用特殊颜色 */
+        if (i == 0)
         {
-            swprintf(
-                line,
-                128,
-                L"| %02d       %-8ls %5d",
-                i + 1,
-                g_settingRank.data[i].name,
-                g_settingRank.data[i].score
-            );
+            SetColor(14);     // 第一名：黄色
+        }
+        else if (i == 1)
+        {
+            SetColor(15);     // 第二名：亮白色
+        }
+        else if (i == 2)
+        {
+            SetColor(6);      // 第三名：暗黄色
         }
         else
         {
+            SetColor(7);      // 其他名次
+        }
+
+        /* 绘制排名 */
+        swprintf(line, 128, L"%02d", i + 1);
+
+        PutText(x + 3, row, line);
+
+        /* 判断当前排名是否有记录 */
+        if (i < g_settingRank.valid_num)
+        {
+            /* 截取玩家名称 */
+            FormatRankName(
+                name,
+                NAME_LEN,
+                g_settingRank.data[i].name,
+                10
+            );
+
+            /* 绘制玩家名称 */
+            PutText(x + 8, row, name);
+
+            /* 绘制分数 */
             swprintf(
                 line,
                 128,
-                L"| %02d       --------      0",
-                i + 1
+                L"%6d",
+                g_settingRank.data[i].score
             );
-        }
 
-        PutText(x, y++, line);
+            PutText(x + 20, row, line);
+        }
+        else
+        {
+            /* 暂无成绩 */
+            SetColor(8);
+
+            PutText(x + 9, row, L"--------");
+
+            PutText(x + 25, row, L"0");
+        }
     }
 
-    SetColor(11);
-    PutText(x, y, L"+--------------------------+");
+    /* ================= 底部装饰 ================= */
 
+    SetColor(11);
+
+    PutText(x + 1, y + 16,
+            L"--------------------------");
+
+    /* 恢复默认颜色 */
     SetColor(7);
 }
 
 /* ================= 地图卡片绘制 ================= */
 
-// 绘制单张地图卡片
+/*
+ * 功能：判断缩略图中的一个区域
+ * 是否包含实际地图中的障碍物
+ *
+ * px：缩略图横坐标
+ * py：缩略图纵坐标
+ */
+static int PreviewHasObstacle(const GameMap *map,
+                              int px, int py)
+{
+    int startX, endX;
+    int startY, endY;
+
+    /* 计算对应的实际地图坐标范围 */
+    startX = px * MAP_WIDTH / PREVIEW_WIDTH;
+
+    endX = (px + 1) * MAP_WIDTH / PREVIEW_WIDTH;
+
+    startY = py * MAP_HEIGHT / PREVIEW_HEIGHT;
+
+    endY = (py + 1) * MAP_HEIGHT / PREVIEW_HEIGHT;
+
+    /* 遍历对应区域 */
+    for (int y = startY; y < endY; y++)
+    {
+        for (int x = startX; x < endX; x++)
+        {
+            /* 区域中存在障碍物 */
+            if (IsObstacle(map, x, y))
+            {
+                return 1;
+            }
+        }
+    }
+
+    /* 当前区域没有障碍物 */
+    return 0;
+}
+
+/*
+ * 功能：绘制地图缩略图
+ *
+ * x、y：缩略图左上角坐标
+ * map：实际地图数据
+ * selected：当前地图是否被选中
+ */
+static void RenderMapPreview(int x, int y,
+                             const GameMap *map,
+                             int selected)
+{
+    /* 空地颜色：黑色背景 */
+    WORD emptyColor = 7;
+
+    /* 障碍物颜色 */
+    WORD obstacleColor = selected
+        ? BACKGROUND_GREEN
+        : BACKGROUND_INTENSITY;
+
+    /* 遍历缩略图 */
+    for (int py = 0; py < PREVIEW_HEIGHT; py++)
+    {
+        for (int px = 0; px < PREVIEW_WIDTH; px++)
+        {
+            /* 判断该区域是否包含障碍物 */
+            if (PreviewHasObstacle(map, px, py))
+            {
+                SetColor(obstacleColor);
+            }
+            else
+            {
+                SetColor(emptyColor);
+            }
+
+            /* 使用带背景颜色的空格绘制 */
+            PutText(x + px, y + py, L" ");
+        }
+    }
+
+    /* 恢复默认颜色 */
+    SetColor(7);
+}
+
+/*
+ * 功能：绘制单张地图卡片
+ */
 static void RenderMapCard(int index)
 {
+    /* 检查地图编号 */
+    if (index < 0 || index >= MAP_COUNT)
+    {
+        return;
+    }
+
+    /* 计算卡片所在行列 */
     int row = index / 3;
     int col = index % 3;
 
+    /* 获取卡片左上角坐标 */
     int x = g_cardX[col];
     int y = g_cardY[row];
 
+    /* 判断当前地图是否选中 */
     int selected = (index == g_selectedMap);
 
+    /* 设置卡片颜色 */
+    WORD color = selected ? 10 : 7;
+
+    /* 创建地图结构体 */
+    GameMap map;
+
+    /* 初始化真实地图数据 */
+    InitMap(&map, (MapMode)index);
+
+    /* 保存地图标题 */
     wchar_t title[64];
 
-    WORD normalColor = 7;
-    WORD selectedColor = 10;
+    SetColor(color);
 
-    SetColor(selected ? selectedColor : normalColor);
+    /* ================= 顶部边框 ================= */
 
-    // 上边框
     PutText(x, y, L"+--------------+");
 
-    // 地图名称：卡片宽度为16个控制台显示列
-    // 中文字符占两列，因此不能直接使用 %-10ls 控制显示宽度
+    /* ================= 地图名称 ================= */
+
     swprintf(
         title,
         64,
-        L"|%02d %ls  |",
+        L"%02d %ls",
         index + 1,
-        g_mapNames[index]
+        GetMapName((MapMode)index)
     );
 
-PutText(x, y + 1, title);
+    /* 绘制标题所在行 */
+    PutText(x, y + 1, L"|              |");
 
-    // 中间预览区域
-    PutText(x, y + 2, L"|              |");
-    PutText(x, y + 3, L"|              |");
+    /* 绘制地图标题 */
+    PutText(x + 2, y + 1, title);
 
-    // 地图预览暂时使用占位文字
-    PutText(x + 1, y + 2, L"地图预览待接入");
+    /* ================= 地图预览 ================= */
 
-    PutText(x, y + 4, L"|              |");
-
-    if (index == 0)
+    /* 绘制缩略图左右边框 */
+    for (int i = 0; i < PREVIEW_HEIGHT; i++)
     {
-        PutText(x + 1, y + 5, L"边界致命");
+        PutText(x, y + 2 + i, L"|");
+
+        PutText(x + CARD_WIDTH - 1,
+                y + 2 + i,
+                L"|");
+    }
+
+    /* 绘制真实地图缩略图 */
+    RenderMapPreview(
+        x + 1,
+        y + 2,
+        &map,
+        selected
+    );
+
+    /* 恢复卡片颜色 */
+    SetColor(color);
+
+    /* ================= 地图规则 ================= */
+
+    PutText(x, y + 7, L"|              |");
+
+    if (map.canWrap)
+    {
+        PutText(x + 4, y + 7, L"允许穿墙");
     }
     else
     {
-        PutText(x + 1, y + 5, L"允许穿墙");
+        PutText(x + 4, y + 7, L"边界致命");
     }
 
-    PutText(x, y + 6, L"+--------------+");
+    /* ================= 底部边框 ================= */
 
+    PutText(x, y + 8, L"+--------------+");
+
+    /* 恢复默认颜色 */
     SetColor(7);
 }
 
@@ -244,68 +673,114 @@ static void RenderAllMaps(void)
     }
 }
 
-/* ================= 速度选择绘制 ================= */
-
-// 绘制五档速度选择条
+/*
+ * 功能：绘制五档分段式速度条
+ *
+ * 亮绿色：已达到的速度档位
+ * 灰色：未达到的速度档位
+ */
 static void RenderSpeed(void)
 {
     wchar_t line[64];
 
-    PutText(2, 22, L"初始速度选择：");
+    /* 色块字符串 */
+    wchar_t block[SPEED_BLOCK_WIDTH + 1];
 
-    for (int i = 0; i < 5; i++)
+    /* 使用空格填充色块 */
+    for (int i = 0; i < SPEED_BLOCK_WIDTH; i++)
     {
-        int x = 4 + i * 9;
+        block[i] = L' ';
+    }
 
-        if (g_selectedLevel == i + 1)
+    block[SPEED_BLOCK_WIDTH] = L'\0';
+
+    /* ================= 速度标题 ================= */
+
+    SetColor(15);
+
+    swprintf(
+        line,
+        64,
+        L"初始速度   %d 档",
+        g_selectedLevel
+    );
+
+    PutText(SPEED_X, SPEED_Y - 1, line);
+
+    /* ================= 绘制五个色块 ================= */
+
+    for (int i = 0; i < SPEED_COUNT; i++)
+    {
+        /* 当前色块对应的档位 */
+        int level = LEVEL_MIN + i;
+
+        /* 计算色块横坐标 */
+        int x = SPEED_X +
+                i * (SPEED_BLOCK_WIDTH + SPEED_GAP);
+
+        /* 判断当前色块是否亮起 */
+        if (level <= g_selectedLevel)
         {
-            SetColor(10);
-
-            swprintf(
-                line,
-                64,
-                L"[ %d档 ]",
-                i + 1
-            );
+            /* 已选档位：亮绿色 */
+            SetColor(SPEED_ACTIVE);
         }
         else
         {
-            SetColor(7);
-
-            swprintf(
-                line,
-                64,
-                L"  %d档  ",
-                i + 1
-            );
+            /* 未选档位：灰色 */
+            SetColor(SPEED_INACTIVE);
         }
 
-        PutText(x, 23, line);
+        /* 绘制矩形色块 */
+        for (int j = 0; j < SPEED_BLOCK_HEIGHT; j++)
+        {
+            PutText(x, SPEED_Y + j, block);
+        }
     }
 
+    /* 恢复默认颜色 */
     SetColor(7);
+
+    /* ================= 显示移动间隔 ================= */
+
+    int speed = SpeedFor(g_selectedLevel, 0);
 
     swprintf(
         line,
         64,
         L"当前间隔：%d ms",
-        g_speedValues[g_selectedLevel - 1]
+        speed
     );
 
-    PutText(2, 25, line);
+    PutText(SPEED_X, SPEED_Y + 2, line);
+
+    /* 恢复默认颜色 */
+    SetColor(7);
 }
-
-/* ================= 开始按钮 ================= */
-
-// 绘制开始游戏按钮
+/*
+ * 功能：绘制开始游戏按钮
+ */
 static void RenderStartButton(void)
 {
+    /* 绘制按钮边框 */
+    DrawBox(
+        START_X,
+        START_Y,
+        START_WIDTH,
+        START_HEIGHT,
+        10
+    );
+
+    /* 按钮文字颜色 */
     SetColor(10);
 
-    PutText(65, 23, L"+------------------+");
-    PutText(65, 24, L"|   开始游戏 ENTER   |");
-    PutText(65, 25, L"+------------------+");
+    /* 单独绘制按钮文字 */
+    PutText(
+        START_X + 3,
+        START_Y + 1,
+        L"开始游戏 ENTER"
+    );
 
+    /* 恢复默认颜色 */
     SetColor(7);
 }
 
@@ -316,8 +791,33 @@ static void SettingRender(void)
 {
     ClearScreen();
 
+    /* 更新窗口可见区域 */
     if (!UpdateView())
+    {
         return;
+    }
+
+    /* 获取窗口尺寸 */
+    int width = g_view.Right - g_view.Left + 1;
+
+    int height = g_view.Bottom - g_view.Top + 1;
+
+    /* 检查窗口是否过小 */
+    if (width < SETTING_WIDTH ||
+        height < SETTING_HEIGHT)
+    {
+        SetColor(14);
+
+        PutText(2, 0, L"当前窗口尺寸过小");
+
+        PutText(2, 2, L"请按 F4 自动调整窗口");
+
+        PutText(2, 4, L"按 ESC 返回主菜单");
+
+        SetColor(7);
+
+        return;
+    }
 
     SetColor(11);
 
@@ -393,9 +893,9 @@ static int HandleMapMouse(const MouseInput *mouse)
         int y = g_cardY[row];
 
         if (mouse->x >= x &&
-            mouse->x <= x + CARD_WIDTH &&
+            mouse->x < x + CARD_WIDTH &&
             mouse->y >= y &&
-            mouse->y <= y + CARD_HEIGHT)
+            mouse->y < y + CARD_HEIGHT)
         {
             if (g_selectedMap != i)
             {
@@ -410,23 +910,48 @@ static int HandleMapMouse(const MouseInput *mouse)
     return 0;
 }
 
-// 鼠标点击速度档位
+/*
+ * 功能：根据鼠标点击位置选择速度档位
+ */
 static int HandleSpeedMouse(const MouseInput *mouse)
 {
+    /* 检查鼠标事件 */
     if (mouse == NULL ||
         mouse->type != MOUSE_LEFT_CLICK)
-        return 0;
-
-    if (mouse->y != 23)
-        return 0;
-
-    for (int i = 0; i < 5; i++)
     {
-        int x = 4 + i * 9;
+        return 0;
+    }
 
-        if (mouse->x >= x && mouse->x <= x + 6)
+    /* 判断鼠标是否位于速度条高度范围内 */
+    if (mouse->y < SPEED_Y ||
+        mouse->y >= SPEED_Y + SPEED_BLOCK_HEIGHT)
+    {
+        return 0;
+    }
+
+    /* 遍历五个速度色块 */
+    for (int i = 0; i < SPEED_COUNT; i++)
+    {
+        /* 当前色块左侧坐标 */
+        int x = SPEED_X +
+                i * (SPEED_BLOCK_WIDTH + SPEED_GAP);
+
+        /* 判断点击位置是否处于色块内部 */
+        if (mouse->x >= x &&
+            mouse->x < x + SPEED_BLOCK_WIDTH)
         {
-            g_selectedLevel = i + 1;
+            /* 计算对应速度档位 */
+            int level = LEVEL_MIN + i;
+
+            /* 重复点击当前档位无需刷新 */
+            if (g_selectedLevel == level)
+            {
+                return 0;
+            }
+
+            /* 更新当前速度档位 */
+            g_selectedLevel = level;
+
             return 1;
         }
     }
@@ -434,19 +959,24 @@ static int HandleSpeedMouse(const MouseInput *mouse)
     return 0;
 }
 
-// 鼠标点击开始游戏按钮
+/*
+ * 功能：判断鼠标是否点击开始游戏按钮
+ */
 static int HandleStartMouse(const MouseInput *mouse)
 {
+    /* 检查鼠标事件 */
     if (mouse == NULL ||
         mouse->type != MOUSE_LEFT_CLICK)
+    {
         return 0;
+    }
 
-    return mouse->x >= 65 &&
-           mouse->x < 85 &&
-           mouse->y >= 23 &&
-           mouse->y <= 25;
+    /* 判断鼠标是否位于按钮范围内 */
+    return mouse->x >= START_X &&
+           mouse->x < START_X + START_WIDTH &&
+           mouse->y >= START_Y &&
+           mouse->y < START_Y + START_HEIGHT;
 }
-
 /* ================= 设置界面主函数 ================= */
 
 // 设置界面入口
@@ -475,11 +1005,51 @@ SettingResult SettingRun(int *mapIndex, int *level)
 
         int needRender = 0;
 
-        // ESC 返回主菜单
+        /* F2：缩小显示 */
+        if (key == INPUT_ZOOM_OUT)
+        {
+            ScaleDisplay(-1);
+        
+            needRender = 1;
+        }
+
+        /* F3：放大显示 */
+        else if (key == INPUT_ZOOM_IN)
+        {
+            ScaleDisplay(1);
+        
+            needRender = 1;
+        }
+
+        /* F4：自动调整显示 */
+        else if (key == INPUT_AUTO)
+        {
+            ScaleDisplay(0);
+        
+            needRender = 1;
+        }
+
+        /* ESC返回主菜单 */
         if (key == INPUT_EXIT)
         {
             RestoreConsoleCursor();
+        
             return SETTING_CANCEL;
+        }
+        
+        /* 检查控制台尺寸变化 */
+        if (DisplayChanged() || needRender)
+        {
+            SettingRender();
+        
+            continue;
+        }
+        
+        /* 窗口过小时暂停地图及按钮交互 */
+        if (g_view.Right - g_view.Left + 1 < SETTING_WIDTH ||
+            g_view.Bottom - g_view.Top + 1 < SETTING_HEIGHT)
+        {
+            continue;
         }
 
         // Enter 确认开始游戏
@@ -502,22 +1072,35 @@ SettingResult SettingRun(int *mapIndex, int *level)
             needRender = 1;
 
         // 鼠标输入
+        /* 处理鼠标点击事件 */
         if (GetMouseInput(&mouse))
         {
+            /* 将窗口坐标转换为界面逻辑坐标 */
+            mouse.x = (SHORT)(mouse.x - g_offsetX);
+        
+            mouse.y = (SHORT)(mouse.y - g_offsetY);
+        
+            /* 点击地图卡片 */
             if (HandleMapMouse(&mouse))
+            {
                 needRender = 1;
-
+            }
+        
+            /* 点击速度档位 */
             if (HandleSpeedMouse(&mouse))
+            {
                 needRender = 1;
-
-            // 点击开始游戏
+            }
+        
+            /* 点击开始游戏按钮 */
             if (HandleStartMouse(&mouse))
             {
                 *mapIndex = g_selectedMap;
+            
                 *level = g_selectedLevel;
-
+            
                 RestoreConsoleCursor();
-
+            
                 return SETTING_CONFIRM;
             }
         }
