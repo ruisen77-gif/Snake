@@ -75,11 +75,11 @@ void InitGame(Game *game, MapMode mode, int level)
         return ;
     }
     
-    /* 设置地图类型 */
-    game->snake.mode = mode;
-
     /* 初始化当前游戏地图 */
     InitMap(&game->map, mode);
+
+    /* 将实际地图类型同步给蛇身模块 */
+    game->snake.mode = game->map.mode;
 
     /* 计算初始移动间隔 */
     game->speed = SpeedFor(level, 0);
@@ -137,6 +137,13 @@ void UpdateGame(Game *game)
         return ;
     }
     
+    /* 判断下一步是否撞到障碍物 */
+    if (IsObstacle(&game->map, x, y))
+    {
+        game->state = STATE_GAMEOVER;
+        return;
+    }
+
     /* 3. 判断是否吃到白色食物 */
     int white = (x == game->food.x && y == game->food.y);
 
