@@ -1,5 +1,6 @@
 #include <windows.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <wchar.h>
 
 #include "setting.h"
@@ -88,96 +89,178 @@ static int g_offsetX = 0;
 /* 设置界面垂直偏移量 */
 static int g_offsetY = 0;
 
+// // 设置界面内存缓冲区
+static CHAR_INFO *g_settingBuffer = NULL;
+
+// 缓冲区宽度和高度
+static int g_bufferWidth = 0;
+static int g_bufferHeight = 0;
+
+// 当前绘制颜色
+static WORD g_currentColor = 7;
+
 /* ================= 控制台绘制工具 ================= */
 
-// 设置文字颜色
-static void SetColor(WORD color)
+// 功能：根据当前窗口大小创建或调整设置界面缓冲区
+static int ResizeSettingBuffer(int width, int height)
 {
-    HANDLE output = GetStdHandle(STD_OUTPUT_HANDLE);
+    CHAR_INFO *newBuffer;
 
-    SetConsoleTextAttribute(output, color);
+    if (width <= 0 || height <= 0)
+    {
+        return 0;
+    }
+
+    /* 检查内存分配大小，防止整数溢出 */
+    if ((size_t)width >
+        ((size_t)-1) / (size_t)height / sizeof(CHAR_INFO))
+    {
+        return 0;
+    }
+
+    newBuffer = (CHAR_INFO *)malloc(
+        (size_t)width * height * sizeof(CHAR_INFO)
+    );
+
+    if (newBuffer == NULL)
+    {
+        return 0;
+    }
+
+    /* 创建成功后再释放旧缓冲区 */
+    free(g_settingBuffer);
+
+    g_settingBuffer = newBuffer;
+    g_bufferWidth = width;
+    g_bufferHeight = height;
+
+    return 1;
 }
 
-/*
- * 功能：在指定逻辑坐标输出文本
- * 自动应用设置界面的居中偏移量
- */
-static void PutText(int x, int y, const wchar_t *str)
+// 功能：清空内存缓冲区
+static void ClearSettingBuffer(void)
+{
+    if (g_settingBuffer == NULL)
+    {
+        return;
+    }
+
+    for (int i = 0; i < g_bufferWidth * g_bufferHeight; i++)
+    {
+        g_settingBuffer[i].Char.UnicodeChar = L' ';
+        g_settingBuffer[i].Attributes = 7;
+    }
+
+    g_currentColor = 7;
+}
+
+// 功能：将完整缓冲区一次性输出到控制台
+static void FlushSettingBuffer(void)
 {
     HANDLE output = GetStdHandle(STD_OUTPUT_HANDLE);
 
-    COORD pos;
+    COORD bufferSize;
+    COORD bufferPosition = {0, 0};
 
-    DWORD written;
+    SMALL_RECT target;
 
-    /* 检查字符串 */
-    if (str == NULL)
+    if (g_settingBuffer == NULL)
+    {
+        return;
+    }
+
+    bufferSize.X = (SHORT)g_bufferWidth;
+    bufferSize.Y = (SHORT)g_bufferHeight;
+
+    /* 输出到当前可见窗口 */
+    target = g_view;
+
+    WriteConsoleOutputW(
+        output,
+        g_settingBuffer,
+        bufferSize,
+        bufferPosition,
+        &target
+    );
+}
+
+// 功能：释放设置界面缓冲区
+static void FreeSettingBuffer(void)
+{
+    free(g_settingBuffer);
+
+    g_settingBuffer = NULL;
+
+    g_bufferWidth = 0;
+    g_bufferHeight = 0;
+}
+
+
+// 只更新当前绘制颜色，不直接操作控制台
+static void SetColor(WORD color)
+{
+    g_currentColor = color;
+}
+
+// >>> [修改]///
+// 功能：将文字写入设置界面内存缓冲区
+// 自动应用居中偏移量，并检查缓冲区边界
+static void PutText(int x, int y, const wchar_t *str)
+{
+    int drawX;
+    int drawY;
+    int column = 0;
+
+    if (str == NULL || g_settingBuffer == NULL)
     {
         return;
     }
 
     /* 应用居中偏移量 */
-    int drawX = x + g_offsetX;
-    int drawY = y + g_offsetY;
+    drawX = x + g_offsetX;
+    drawY = y + g_offsetY;
 
-    /* 获取可见窗口尺寸 */
-    int width = g_view.Right - g_view.Left + 1;
-    int height = g_view.Bottom - g_view.Top + 1;
-
-    /* 防止起始坐标越界 */
-    if (drawX < 0 || drawX >= width ||
-        drawY < 0 || drawY >= height)
+    /* 检查纵向边界 */
+    if (drawY < 0 || drawY >= g_bufferHeight)
     {
         return;
     }
 
-    /* 计算本行还可以显示多少列 */
-    int available = width - drawX;
-
-    int cells = 0;
-    int count = 0;
-
-    /* 限制输出宽度，避免文字自动换行 */
-    while (str[count] != L'\0')
+    /* 检查横向起始位置 */
+    if (drawX < 0 || drawX >= g_bufferWidth)
     {
-        int charWidth =
-            (str[count] <= 127) ? 1 : 2;
+        return;
+    }
 
-        if (cells + charWidth > available)
+    for (int i = 0; str[i] != L'\0'; i++)
+    {
+        /* ASCII字符占1列，中文字符按2列处理 */
+        int charWidth = (str[i] <= 127) ? 1 : 2;
+
+        /* 防止文字超出缓冲区 */
+        if (drawX + column + charWidth > g_bufferWidth)
         {
             break;
         }
 
-        cells += charWidth;
+        int index = drawY * g_bufferWidth + drawX + column;
 
-        count++;
+        /* 写入字符 */
+        g_settingBuffer[index].Char.UnicodeChar = str[i];
+
+        g_settingBuffer[index].Attributes = g_currentColor;
+
+        /* 中文字符的第二个显示位置填充空格 */
+        if (charWidth == 2)
+        {
+            g_settingBuffer[index + 1].Char.UnicodeChar = L' ';
+
+            g_settingBuffer[index + 1].Attributes = g_currentColor;
+        }
+
+        column += charWidth;
     }
-
-    if (count == 0)
-    {
-        return;
-    }
-
-    /* 转换成控制台缓冲区坐标 */
-    pos.X = (SHORT)(g_view.Left + drawX);
-    pos.Y = (SHORT)(g_view.Top + drawY);
-
-    /* 设置输出位置 */
-    if (!SetConsoleCursorPosition(output, pos))
-    {
-        return;
-    }
-
-    /* 输出宽字符文本 */
-    WriteConsoleW(
-        output,
-        str,
-        (DWORD)count,
-        &written,
-        NULL
-    );
 }
-
 /*
  * 功能：获取当前控制台可见区域
  * 并计算设置界面的居中偏移量
@@ -858,10 +941,11 @@ static void RenderSoundStatus(void)
 
 /* ================= 整体界面绘制 ================= */
 
-// 绘制设置界面
+// 功能：在内存缓冲区中绘制完整设置界面
 static void SettingRender(const wchar_t *playerName)
 {
-    ClearScreen();
+    int width;
+    int height;
 
     /* 更新窗口可见区域 */
     if (!UpdateView())
@@ -870,9 +954,17 @@ static void SettingRender(const wchar_t *playerName)
     }
 
     /* 获取窗口尺寸 */
-    int width = g_view.Right - g_view.Left + 1;
+    width = g_view.Right - g_view.Left + 1;
+    height = g_view.Bottom - g_view.Top + 1;
 
-    int height = g_view.Bottom - g_view.Top + 1;
+    /* 根据窗口尺寸创建缓冲区 */
+    if (!ResizeSettingBuffer(width, height))
+    {
+        return;
+    }
+
+    /* 清空内存缓冲区，而不是清空控制台 */
+    ClearSettingBuffer();
 
     /* 检查窗口是否过小 */
     if (width < SETTING_WIDTH ||
@@ -888,25 +980,28 @@ static void SettingRender(const wchar_t *playerName)
 
         SetColor(7);
 
+        FlushSettingBuffer();
+
         return;
     }
 
+    /* 绘制标题 */
     SetColor(11);
 
     PutText(2, 0, L"==================== 贪 吃 蛇 ====================");
 
     SetColor(7);
 
-    /* 左侧标题 */
+    /* 绘制游戏设置标题 */
     PutText(2, 1, L"游戏设置");
 
-    /* 显示玩家名称 */
+    /* 绘制玩家名称 */
     RenderPlayerInfo(playerName);
 
-    /* 显示音效状态 */
+    /* 绘制音效状态 */
     RenderSoundStatus();
 
-    /* 右侧提示 */
+    /* 绘制右侧提示 */
     SetColor(7);
 
     PutText(55, 1, L"请选择地图和初始速度");
@@ -914,17 +1009,26 @@ static void SettingRender(const wchar_t *playerName)
     /* 绘制六张地图 */
     RenderAllMaps();
 
+    /* 绘制排行榜 */
     RenderSettingRank();
 
+    /* 绘制速度选择条 */
     RenderSpeed();
 
+    /* 绘制开始游戏按钮 */
     RenderStartButton();
 
-    // 当前显示区域共 FRAME_ROWS + 2 行，有效行号从 0 开始
-    PutText(2, FRAME_ROWS + 1,
-    L"WASD/方向键：选择地图   鼠标：点击选择   ENTER：开始   ESC：返回");
+    /* 绘制操作提示 */
+    PutText(
+        2,
+        FRAME_ROWS + 1,
+        L"WASD/方向键：选择地图   鼠标：点击选择   ENTER：开始   ESC：返回"
+    );
 
     SetColor(7);
+
+    /* 完成所有绘制后统一输出 */
+    FlushSettingBuffer();
 }
 
 /* ================= 输入处理 ================= */
@@ -1125,6 +1229,8 @@ SettingResult SettingRun(int *mapIndex, int *level,
                 g_view.Bottom - g_view.Top + 1 >= SETTING_HEIGHT)
             {
                 RenderSoundStatus();
+                // 将更新后的音效状态同步输出
+                FlushSettingBuffer();
             }
         
             continue;
@@ -1157,6 +1263,8 @@ SettingResult SettingRun(int *mapIndex, int *level,
         /* ESC返回主菜单 */
         if (key == INPUT_EXIT)
         {
+            FreeSettingBuffer();
+
             RestoreConsoleCursor();
         
             return SETTING_CANCEL;
@@ -1182,6 +1290,8 @@ SettingResult SettingRun(int *mapIndex, int *level,
         {
             *mapIndex = g_selectedMap;
             *level = g_selectedLevel;
+
+            FreeSettingBuffer();
 
             RestoreConsoleCursor();
 
@@ -1232,6 +1342,7 @@ SettingResult SettingRun(int *mapIndex, int *level,
                 SoundPlay(SOUND_MENU_MOVE);
 
                 RenderSpeed();
+                FlushSettingBuffer();
             }
         
             /* 点击开始游戏按钮 */
@@ -1241,6 +1352,8 @@ SettingResult SettingRun(int *mapIndex, int *level,
             
                 *level = g_selectedLevel;
             
+                FreeSettingBuffer();
+                
                 RestoreConsoleCursor();
             
                 return SETTING_CONFIRM;
