@@ -3,9 +3,22 @@
 #include "input.h"
 #include <wchar.h>
 #include "console.h"
+#include "sound.h"
 
 static int menuDrawn = 0;
 static int g_confirmed = 0;     //是否按下了确认
+
+/* 是否存在可继续的游戏 */
+static int g_canContinue = 0;
+
+/* 设置继续游戏选项状态 */
+void MenuSetCanContinue(int enabled)
+{
+    g_canContinue = enabled != 0;
+
+    /* 清除菜单绘制缓存 */
+    menuDrawn = 0;
+}
 
  //初始化菜单
 void MenuInit(MenuState *State)
@@ -79,12 +92,20 @@ void MenuRender(MenuState State, const wchar_t *playerName)
     const wchar_t *options[MENU_COUNT] =
     {
         L"开始游戏",
+<<<<<<< HEAD
         L"继续游戏",
+=======
+        g_canContinue ? L"继续游戏" : L"继续（无）",
+>>>>>>> main
         L"玩法说明",
         L"查看排行榜",
         L"修改名称",
         L"退出游戏"
+<<<<<<< HEAD
     };   
+=======
+    };
+>>>>>>> main
     
     CenterLine(out, view, top, bar);
     
@@ -141,7 +162,7 @@ void MenuRender(MenuState State, const wchar_t *playerName)
 }
 
 //输入处理菜单
-void MenuHandleInput(MenuState *State,InputKey key)
+void MenuHandleInput(MenuState *State, InputKey key)
 {
     // 参数保护，防止空指针访问
     if (State == NULL)
@@ -151,41 +172,56 @@ void MenuHandleInput(MenuState *State,InputKey key)
 
     switch (key)
     {
-        case INPUT_UP://按下上移键
-        if (*State == MENU_START)
-        {
-            *State = MENU_EXIT;
-        }
-        else 
-        {
-            *State = (MenuState) (*State-1);
-        }
-        break;
+        case INPUT_UP:
 
-        case INPUT_DOWN://按下下移键
-        if (*State == MENU_EXIT)
-        {
-            *State = MENU_START;
-        }
-        else 
-        {
-            *State = (MenuState) (*State+1);
-        }
-        break;
+            do
+            {
+                *State = (MenuState)(
+                    (*State + MENU_COUNT - 1)
+                    % MENU_COUNT
+                );
+
+            } while (*State == MENU_CONTINUE &&
+                     !g_canContinue);
+
+            break;
+
+        case INPUT_DOWN:
+
+            do
+            {
+                *State = (MenuState)(
+                    (*State + 1) % MENU_COUNT
+                );
+
+            } while (*State == MENU_CONTINUE &&
+                     !g_canContinue);
+
+            break;
 
         case INPUT_CONFIRM:
-        g_confirmed = 1;
-        break;
-        
+
+            if (*State == MENU_CONTINUE &&
+                !g_canContinue)
+            {
+                break;
+            }
+
+            g_confirmed = 1;
+
+            break;
+
         case INPUT_EXIT:
-        *State = MENU_EXIT;
-        g_confirmed = 1;
-        break;
+
+            *State = MENU_EXIT;
+            g_confirmed = 1;
+
+            break;
 
         default:
-        break;
+            break;
     }
-}   
+}
 
 //是否按下了确认
 int MenuIsConfirmed(void)
@@ -341,4 +377,209 @@ int ChooseSetting(const wchar_t *title, const wchar_t *items[], int count, int d
                 break;
         }
     }
+}
+
+/* ================= 玩法说明界面 ================= */
+
+/*
+ * 功能：显示游戏玩法说明
+ *
+ * Enter / ESC：返回主菜单
+ * F2 / F3 / F4：调整显示大小
+ * F5：切换音效
+ */
+void ShowHelp(void)
+{
+    HANDLE out = GetStdHandle(STD_OUTPUT_HANDLE);
+
+    CONSOLE_SCREEN_BUFFER_INFO info;
+
+    SMALL_RECT view;
+
+    int needRender = 1;
+
+    /* 玩法说明内容 */
+    const wchar_t *lines[] =
+    {
+        L"==========================================",
+        L"HOW TO PLAY",
+        L"游 戏 玩 法 说 明",
+        L"==========================================",
+
+        L"",
+
+        L"【基本操作】",
+        L"W / A / S / D 或方向键控制蛇身移动",
+        L"SPACE 暂停或继续游戏",
+        L"ESC 返回主菜单并保留当前进度",
+
+        L"",
+
+        L"【食物规则】",
+        L"白色食物：增加10分，蛇身增长一格",
+        L"每吃3个白色食物，有机会生成红色食物",
+        L"红色食物：限时8秒，奖励20至100分",
+        L"越早吃到红色食物，获得的分数越高",
+
+        L"",
+
+        L"【地图规则】",
+        L"方寸围城不可穿墙，其余五张地图可以穿墙",
+        L"撞击灰色障碍物或自身会导致游戏失败",
+        L"占满地图所有可用格子即可获得胜利",
+
+        L"",
+
+        L"F2 缩小   F3 放大   F4 自动缩放   F5 音效",
+
+        L"==========================================",
+        L"按 ENTER 或 ESC 返回主菜单"
+    };
+
+    /* 自动计算总行数 */
+    int count = (int)(sizeof(lines) / sizeof(lines[0]));
+
+    /* 保存原有控制台颜色 */
+    if (!GetConsoleScreenBufferInfo(out, &info))
+    {
+        return;
+    }
+
+    WORD oldColor = info.wAttributes;
+
+    /* 隐藏光标 */
+    HideCursor();
+
+    while (1)
+    {
+        /* 仅在需要时重新绘制 */
+        if (needRender)
+        {
+            ClearScreen();
+
+            /* 获取当前控制台窗口信息 */
+            if (!GetConsoleScreenBufferInfo(out, &info))
+            {
+                break;
+            }
+
+            view = info.srWindow;
+
+            /* 获取窗口高度 */
+            int height = view.Bottom - view.Top + 1;
+
+            /* 计算垂直居中位置 */
+            int top = view.Top;
+
+            if (height > count)
+            {
+                top += (height - count) / 2;
+            }
+
+            /* 逐行绘制说明内容 */
+            for (int i = 0; i < count; i++)
+            {
+                /* 防止超出窗口范围 */
+                if (top + i > view.Bottom)
+                {
+                    break;
+                }
+
+                /* 标题及分隔线：青色 */
+                if (i <= 3 || i == 22)
+                {
+                    SetConsoleTextAttribute(out, 11);
+                }
+
+                /* 分类标题：亮绿色 */
+                else if (i == 5 || i == 10 || i == 16)
+                {
+                    SetConsoleTextAttribute(out, 10);
+                }
+
+                /* 红色食物说明：亮红色 */
+                else if (i == 13 || i == 14)
+                {
+                    SetConsoleTextAttribute(out, 12);
+                }
+
+                /* 快捷键和返回提示：黄色 */
+                else if (i == 21 || i == 23)
+                {
+                    SetConsoleTextAttribute(out, 14);
+                }
+
+                /* 普通说明文字：白色 */
+                else
+                {
+                    SetConsoleTextAttribute(out, 7);
+                }
+
+                /* 居中输出当前行 */
+                CenterLine(out, view, top + i, lines[i]);
+            }
+
+            /* 恢复原控制台颜色 */
+            SetConsoleTextAttribute(out, oldColor);
+
+            needRender = 0;
+        }
+
+        Sleep(10);
+
+        /* 获取键盘输入 */
+        InputKey key = GetInput();
+
+        /* 返回主菜单 */
+        if (key == INPUT_CONFIRM || key == INPUT_EXIT)
+        {
+            SoundPlay(SOUND_CONFIRM);
+
+            break;
+        }
+
+        /* 缩小窗口 */
+        if (key == INPUT_ZOOM_OUT)
+        {
+            ScaleDisplay(-1);
+
+            needRender = 1;
+        }
+
+        /* 放大窗口 */
+        else if (key == INPUT_ZOOM_IN)
+        {
+            ScaleDisplay(1);
+
+            needRender = 1;
+        }
+
+        /* 自动缩放 */
+        else if (key == INPUT_AUTO)
+        {
+            ScaleDisplay(0);
+
+            needRender = 1;
+        }
+
+        /* 切换音效 */
+        else if (key == INPUT_SOUND)
+        {
+            SoundSetEnabled(!SoundIsEnabled());
+
+            if (SoundIsEnabled())
+            {
+                SoundPlay(SOUND_CONFIRM);
+            }
+        }
+
+        /* 检查窗口尺寸变化 */
+        if (DisplayChanged())
+        {
+            needRender = 1;
+        }
+    }
+
+    /* 恢复控制台颜色 */
+    SetConsoleTextAttribute(out, oldColor);
 }

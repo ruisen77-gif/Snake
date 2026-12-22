@@ -161,7 +161,7 @@ int GetNextPosition(const Snake *snake, int *nextX, int *nextY) {
             return 0;    // 移动方向异常
     }
     /* 穿墙模式下进行坐标转换 */
-    if(snake->mode == WRAP) {
+    if(snake->mode != CLASSIC) {
         WrapPosition(nextX, nextY);
     }
     

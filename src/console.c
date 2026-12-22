@@ -4,6 +4,78 @@
 #include <windows.h>
 
 #include "console.h"
+#include "sound.h"
+
+/* ================= 控制台输入模式管理 ================= */
+
+/* 保存原有控制台输入模式 */
+static DWORD g_oldInputMode = 0;
+
+/* 是否成功保存输入模式 */
+static int g_inputModeSaved = 0;
+
+/*
+ * 功能：关闭控制台快速编辑模式
+ * 防止鼠标点击导致游戏暂停或黑屏
+ */
+void DisableQuickEdit(void)
+{
+    HANDLE input = GetStdHandle(STD_INPUT_HANDLE);
+
+    DWORD mode;
+
+    /* 检查控制台句柄 */
+    if (input == INVALID_HANDLE_VALUE ||
+        input == NULL)
+    {
+        return;
+    }
+
+    /* 获取当前输入模式 */
+    if (!GetConsoleMode(input, &mode))
+    {
+        return;
+    }
+
+    /* 保存原有输入模式 */
+    if (!g_inputModeSaved)
+    {
+        g_oldInputMode = mode;
+
+        g_inputModeSaved = 1;
+    }
+
+    /* 允许修改扩展输入模式 */
+    mode |= ENABLE_EXTENDED_FLAGS;
+
+    /* 关闭快速编辑模式 */
+    mode &= ~ENABLE_QUICK_EDIT_MODE;
+
+    /* 应用新的输入模式 */
+    SetConsoleMode(input, mode);
+}
+
+/*
+ * 功能：恢复原有控制台输入模式
+ */
+void RestoreInputMode(void)
+{
+    if (!g_inputModeSaved)
+    {
+        return;
+    }
+
+    HANDLE input = GetStdHandle(STD_INPUT_HANDLE);
+
+    if (input != INVALID_HANDLE_VALUE &&
+        input != NULL)
+    {
+        if (SetConsoleMode(input, g_oldInputMode))
+        {
+            g_inputModeSaved = 0;
+        }
+    }
+}
 
 /*
  * 清空控制台
@@ -84,7 +156,17 @@ static HWND window;
 static HANDLE output;
 static int enabled, changed;
 static const char *hint = "Use terminal zoom";
-const char *DisplayHint(void) { return hint; }
+
+/* 返回控制台快捷键提示 */
+const char *DisplayHint(void)
+{
+    if (SoundIsEnabled())
+    {
+        return "F2: Smaller  F3: Larger  F4: Auto  F5: Sound ON";
+    }
+
+    return "F2: Smaller  F3: Larger  F4: Auto  F5: Sound OFF";
+}
 
 static int ReadDisplay(Display *d)
 {
