@@ -16,6 +16,8 @@
 #include "input.h"  // 引入队友开发的键盘输入模块
 #include "name.h"  // 玩家名称输入模块
 #include "map.h"   // 地图模式定义
+#include "setting.h"  // 游戏设置界面
+#include "sound.h"    // 音效系统
 
 /* ================= 游戏进度管理 ================= */
 
@@ -103,96 +105,158 @@ static int HandleZoom(InputKey key)
     return 0;
 }
 
-/* 接收当前玩家名称并显示主菜单 */
+/*
+ * 功能：处理F5音效开关
+ *
+ * 返回1：已经处理音效按键
+ * 返回0：不是音效按键
+ */
+static int HandleSound(InputKey key)
+{
+    /* 判断是否按下F5 */
+    if (key != INPUT_SOUND)
+    {
+        return 0;
+    }
+
+    /* 切换音效状态 */
+    SoundSetEnabled(!SoundIsEnabled());
+
+    /* 开启音效时播放确认音 */
+    if (SoundIsEnabled())
+    {
+        SoundPlay(SOUND_CONFIRM);
+    }
+
+    return 1;
+}
+
+/*
+ * 功能：显示主菜单并获取玩家选择
+ */
 static MenuState ChooseMenu(const wchar_t *playerName)
 {
     MenuState selection;
+
+    /* 初始化菜单 */
     MenuInit(&selection);
+
+    /* 绘制主菜单 */
     MenuRender(selection, playerName);
-    DisplayChanged();
+
     while (!MenuIsConfirmed())
     {
-        fflush(stdout);
         Sleep(10);
+
+        /* 保存原有选项 */
         MenuState old = selection;
+
+        /* 获取键盘输入 */
         InputKey key = GetInput();
-        int zoom = HandleZoom(key);
-        if (DisplayChanged() || zoom)
+
+        /* 切换音效并刷新快捷键提示 */
+        if (HandleSound(key))
         {
             MenuState unused;
-            MenuInit(&unused); /* 清除菜单局部绘制缓存，保留当前选项 */
+        
+            /* 清除菜单绘制缓存 */
+            MenuInit(&unused);
+        
+            /* 保留当前选中的菜单项 */
             MenuRender(selection, playerName);
-            DisplayChanged();
-            if (zoom) continue;
+        
+            continue;
         }
-        MenuHandleInput(&selection, key);
-        if (old != selection && !MenuIsConfirmed())
+
+        /* 处理控制台缩放 */
+        int zoom = HandleZoom(key);
+
+        if (zoom || DisplayChanged())
+        {
+            MenuState unused;
+
+            MenuInit(&unused);
+
             MenuRender(selection, playerName);
+
+            continue;
+        }
+
+        /* 处理菜单输入 */
+        MenuHandleInput(&selection, key);
+
+        /* 菜单选项发生变化 */
+        if (old != selection && !MenuIsConfirmed())
+        {
+            /* 播放菜单切换音效 */
+            SoundPlay(SOUND_MENU_MOVE);
+
+            /* 更新菜单显示 */
+            MenuRender(selection, playerName);
+        }
+
+        /* 确认菜单选项 */
+        if (MenuIsConfirmed() && key == INPUT_CONFIRM)
+        {
+            SoundPlay(SOUND_CONFIRM);
+        }
     }
+
+    /* 清除确认标记 */
     MenuClearConfirmed();
+
     return selection;
 }
 
 /*
- * 功能：选择地图类型和游戏难度
+ * 功能：选择地图类型和初始速度
  *
- * mode：用于返回玩家选择的地图类型
- * level：用于返回玩家选择的难度等级
- *
- * 返回1：选择完成
- * 返回0：玩家取消选择
+ * 返回1：确认开始游戏
+ * 返回0：取消选择
  */
 static int ChooseGameSettings(MapMode *mode, int *level)
 {
-    /* 地图选项 */
-    const wchar_t *maps[] = {
-        L"经典模式",
-        L"穿墙模式"
-    };
+    int mapIndex = CLASSIC;
+    int selectedLevel = DEFAULT_LEVEL;
 
-    /* 难度选项 */
-    const wchar_t *levels[] = {
-        L"简单",
-        L"较易",
-        L"普通",
-        L"困难",
-        L"极难"
-    };
-
-    int mapIndex;
-    int levelIndex;
-
-    /* 选择地图和难度 */
-    while (1)
+    /* 检查参数 */
+    if (mode == NULL || level == NULL)
     {
-        /* 默认选择经典模式 */
-        mapIndex = ChooseSetting(
-            L"选择地图", maps, 2, 0
-        );
-
-        /* ESC返回主菜单 */
-        if (mapIndex == -1)
-            return 0;
-
-        /* 默认选择普通难度 */
-        levelIndex = ChooseSetting(
-            L"选择难度", levels, 5, 2
-        );
-
-        /* ESC返回地图选择 */
-        if (levelIndex == -1)
-            continue;
-
-        /* 选择完成 */
-        break;
+        return 0;
     }
 
+    /* 调用新版游戏设置界面 */
+    SettingResult result =
+        SettingRun(&mapIndex, &selectedLevel);
 
-    /* 将选项下标转换为地图枚举 */
+    /* 保持游戏控制台光标隐藏 */
+    HideCursor();
+
+    /* 玩家取消选择 */
+    if (result != SETTING_CONFIRM)
+    {
+        return 0;
+    }
+
+    /* 检查地图编号是否合法 */
+    if (mapIndex < 0 || mapIndex >= MAP_COUNT)
+    {
+        return 0;
+    }
+
+    /* 检查速度档位是否合法 */
+    if (selectedLevel < LEVEL_MIN ||
+        selectedLevel > LEVEL_MAX)
+    {
+        return 0;
+    }
+
+    /* 保存地图类型和初始速度 */
     *mode = (MapMode)mapIndex;
+    *level = selectedLevel;
 
-    /* 数组下标从0开始，实际难度从1开始 */
-    *level = levelIndex + 1;
+    /* 播放确认音效 */
+    SoundPlay(SOUND_CONFIRM);
 
     return 1;
 }
@@ -248,6 +312,10 @@ static void PlayRound(Game *game, int *turned)
         TickBonus(game, elapsed);
 
         InputKey key = GetInput();
+
+        /* F5切换音效 */
+        HandleSound(key);
+
         int zoom = HandleZoom(key);
         if (DisplayChanged() || zoom)
         {
@@ -260,25 +328,74 @@ static void PlayRound(Game *game, int *turned)
             game->state = STATE_PAUSED;
             return;
         }
+        /* 空格键暂停或恢复游戏 */
         if (key == INPUT_PAUSE)
         {
+            /* 切换游戏状态 */
             PauseGame(game);
+        
+            /* 根据切换后的状态播放音效 */
+            if (game->state == STATE_PAUSED)
+            {
+                SoundPlay(SOUND_PAUSE);
+            }
+            else if (game->state == STATE_PLAYING)
+            {
+                SoundPlay(SOUND_CONFIRM);
+            }
+        
+            /* 更新游戏画面 */
             DrawFrame(game);
+        
+            /* 重置移动时间 */
             lastMove = GetTickCount();
+        
             continue;
         }
+
         if (game->state == STATE_PAUSED)
             continue;
 
         if (!*turned)
             *turned = HandleDirection(&game->snake, key);
 
+        /* 到达蛇身移动时间 */
         if (GetTickCount() - lastMove >= (DWORD)game->speed)
         {
+            /* 保存更新前的食物统计 */
+            int oldEaten = game->eaten;
+        
+            int oldWhiteCount = game->whiteCount;
+        
+            /* 更新游戏逻辑 */
             UpdateGame(game);
+        
+            /* 移动完成后允许再次转向 */
             *turned = 0;
+        
+            /* 游戏仍然处于运行状态 */
             if (game->state == STATE_PLAYING)
+            {
+                /* 判断是否吃到食物 */
+                if (game->eaten > oldEaten)
+                {
+                    /* 吃到普通食物 */
+                    if (game->whiteCount > oldWhiteCount)
+                    {
+                        SoundPlay(SOUND_EAT);
+                    }
+                    else
+                    {
+                        /* 吃到红色特殊食物 */
+                        SoundPlay(SOUND_EAT_RED);
+                    }
+                }
+            
+                /* 绘制游戏画面 */
                 DrawFrame(game);
+            }
+        
+            /* 更新时间 */
             lastMove = GetTickCount();
         }
     }
@@ -440,6 +557,16 @@ static void RunGame(Game *game, RankTable *ranks,
             break;
         }
 
+        /* 根据游戏结束状态播放音效 */
+        if (game->state == STATE_WIN)
+        {
+            SoundPlay(SOUND_WIN);
+        }
+        else
+        {
+            SoundPlay(SOUND_GAMEOVER);
+        }
+
         /* 保存本局成绩 */
         RankAdd(ranks, playerName, game->score);
 
@@ -551,6 +678,9 @@ int main(int argc, char **argv)
     /* 初始化随机数种子 */
     srand((unsigned int)time(NULL));
 
+    /* 初始化音效系统 */
+    SoundInit();
+
     /* 隐藏光标 */
     HideCursor();
 
@@ -563,6 +693,9 @@ int main(int argc, char **argv)
      */
     if (!ReadName(playerName, NAME_LEN, NAME_INIT))
     {
+        /* 关闭音效系统 */
+        SoundShutdown();
+        
         /* 恢复控制台环境 */
         ClearScreen();
         RestoreDisplay();
@@ -625,6 +758,9 @@ int main(int argc, char **argv)
 
     /* 退出程序前释放游戏内存 */
     ClearSavedGame(&game);
+
+    /* 关闭音效系统 */
+    SoundShutdown();
 
     /* 清理并恢复控制台环境 */
     ClearScreen();

@@ -4,6 +4,7 @@
 #include <windows.h>
 
 #include "console.h"
+#include "sound.h"
 
 /*
  * 清空控制台
@@ -84,7 +85,17 @@ static HWND window;
 static HANDLE output;
 static int enabled, changed;
 static const char *hint = "Use terminal zoom";
-const char *DisplayHint(void) { return hint; }
+
+/* 返回控制台快捷键提示 */
+const char *DisplayHint(void)
+{
+    if (SoundIsEnabled())
+    {
+        return "F2: Smaller  F3: Larger  F4: Auto  F5: Sound ON";
+    }
+
+    return "F2: Smaller  F3: Larger  F4: Auto  F5: Sound OFF";
+}
 
 static int ReadDisplay(Display *d)
 {
