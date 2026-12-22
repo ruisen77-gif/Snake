@@ -214,7 +214,8 @@ static MenuState ChooseMenu(const wchar_t *playerName)
  * 返回1：确认开始游戏
  * 返回0：取消选择
  */
-static int ChooseGameSettings(MapMode *mode, int *level)
+static int ChooseGameSettings(MapMode *mode, int *level,
+                              const wchar_t *playerName)
 {
     int mapIndex = CLASSIC;
     int selectedLevel = DEFAULT_LEVEL;
@@ -225,9 +226,10 @@ static int ChooseGameSettings(MapMode *mode, int *level)
         return 0;
     }
 
-    /* 调用新版游戏设置界面 */
-    SettingResult result =
-        SettingRun(&mapIndex, &selectedLevel);
+    /* 调用游戏设置界面，传入当前玩家名称 */
+    SettingResult result = SettingRun(&mapIndex,
+                                      &selectedLevel,
+                                      playerName);
 
     /* 保持游戏控制台光标隐藏 */
     HideCursor();
@@ -511,7 +513,8 @@ static void RunGame(Game *game, RankTable *ranks,
     else
     {
         /* 选择地图和难度 */
-        if (!ChooseGameSettings(&mode, &level))
+        /* 选择地图和初始速度 */
+        if (!ChooseGameSettings(&mode, &level, playerName))
         {
             return;
         }
