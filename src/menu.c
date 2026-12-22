@@ -7,6 +7,18 @@
 static int menuDrawn = 0;
 static int g_confirmed = 0;     //是否按下了确认
 
+/* 是否存在可继续的游戏 */
+static int g_canContinue = 0;
+
+/* 设置继续游戏选项状态 */
+void MenuSetCanContinue(int enabled)
+{
+    g_canContinue = enabled != 0;
+
+    /* 清除菜单绘制缓存 */
+    menuDrawn = 0;
+}
+
  //初始化菜单
 void MenuInit(MenuState *State)
 {
@@ -79,12 +91,12 @@ void MenuRender(MenuState State, const wchar_t *playerName)
     const wchar_t *options[MENU_COUNT] =
     {
         L"开始游戏",
-        L"继续游戏",
+        g_canContinue ? L"继续游戏" : L"继续（无）",
         L"玩法说明",
         L"查看排行榜",
         L"修改名称",
         L"退出游戏"
-    };   
+    };
     
     CenterLine(out, view, top, bar);
     
@@ -141,51 +153,60 @@ void MenuRender(MenuState State, const wchar_t *playerName)
 }
 
 //输入处理菜单
-void MenuHandleInput(MenuState *State,InputKey key)
+void MenuHandleInput(MenuState *State, InputKey key)
 {
-    // 参数保护，防止空指针访问
-    if (State == NULL)
-    {
-        return;
-    }
-
     switch (key)
     {
-        case INPUT_UP://按下上移键
-        if (*State == MENU_START)
-        {
-            *State = MENU_EXIT;
-        }
-        else 
-        {
-            *State = (MenuState) (*State-1);
-        }
-        break;
+        case INPUT_UP:
 
-        case INPUT_DOWN://按下下移键
-        if (*State == MENU_EXIT)
-        {
-            *State = MENU_START;
-        }
-        else 
-        {
-            *State = (MenuState) (*State+1);
-        }
-        break;
+            do
+            {
+                *State = (MenuState)(
+                    (*State + MENU_COUNT - 1)
+                    % MENU_COUNT
+                );
+
+            } while (*State == MENU_CONTINUE &&
+                     !g_canContinue);
+
+            break;
+
+        case INPUT_DOWN:
+
+            do
+            {
+                *State = (MenuState)(
+                    (*State + 1) % MENU_COUNT
+                );
+
+            } while (*State == MENU_CONTINUE &&
+                     !g_canContinue);
+
+            break;
 
         case INPUT_CONFIRM:
-        g_confirmed = 1;
-        break;
-        
+
+            if (*State == MENU_CONTINUE &&
+                !g_canContinue)
+            {
+                break;
+            }
+
+            g_confirmed = 1;
+
+            break;
+
         case INPUT_EXIT:
-        *State = MENU_EXIT;
-        g_confirmed = 1;
-        break;
+
+            *State = MENU_EXIT;
+            g_confirmed = 1;
+
+            break;
 
         default:
-        break;
+            break;
     }
-}   
+}
 
 //是否按下了确认
 int MenuIsConfirmed(void)

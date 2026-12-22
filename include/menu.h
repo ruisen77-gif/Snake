@@ -37,4 +37,7 @@ void MenuClearConfirmed(void);
 int ChooseSetting(const wchar_t *title, const wchar_t *items[], 
     int count, int def);
 
+/* 设置继续游戏选项是否可用 */
+void MenuSetCanContinue(int enabled);
+
 #endif

@@ -270,7 +270,7 @@ static void PlayRound(Game *game, int *turned)
         if (game->state == STATE_PAUSED)
             continue;
 
-        if (!turned)
+        if (!*turned)
             *turned = HandleDirection(&game->snake, key);
 
         if (GetTickCount() - lastMove >= (DWORD)game->speed)
@@ -581,15 +581,15 @@ int main(int argc, char **argv)
     {
         /* 更新继续游戏选项的可用状态 */
         MenuSetCanContinue(HasSavedGame(&game));
-    
+
         MenuState choice = ChooseMenu(playerName);
-    
+
         /* 退出游戏 */
         if (choice == MENU_EXIT)
         {
             break;
         }
-    
+
         /* 开始新游戏 */
         if (choice == MENU_START)
         {
@@ -599,7 +599,7 @@ int main(int argc, char **argv)
                     0,
                     &turned);
         }
-    
+
         /* 继续游戏 */
         else if (choice == MENU_CONTINUE)
         {
@@ -609,20 +609,20 @@ int main(int argc, char **argv)
                     1,
                     &turned);
         }
-    
+
         /* 查看排行榜 */
         else if (choice == MENU_RANK)
         {
             ShowRank(&ranks);
         }
-    
+
         /* 修改玩家名称 */
         else if (choice == MENU_RENAME)
         {
             ChangePlayerName(playerName);
         }
     }
-    
+
     /* 退出程序前释放游戏内存 */
     ClearSavedGame(&game);
 
