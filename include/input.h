@@ -1,5 +1,7 @@
 #ifndef INPUT_H
 #define INPUT_H
+#include <windows.h>
+
     //用枚举统一标识所有输入按键
     typedef enum 
     {
@@ -15,6 +17,26 @@
         INPUT_AUTO,       // 自动缩放
         INPUT_EXIT       //ESC键，退出游戏
     }  InputKey;
+    // 鼠标事件类型
+    typedef enum
+    {
+        MOUSE_NONE,       // 没有鼠标事件
+        MOUSE_LEFT_CLICK, // 鼠标左键点击
+        MOUSE_RIGHT_CLICK // 鼠标右键点击
+    } MouseEventType;
 
+    // 鼠标输入信息
+    typedef struct
+    {
+        MouseEventType type; // 鼠标事件类型
+        SHORT x;              // 控制台列坐标
+        SHORT y;              // 控制台行坐标
+    } MouseInput;
+   
 InputKey GetInput(void);
+
+// 获取鼠标输入
+// 有鼠标点击时返回 TRUE，并通过 mouse 保存事件和控制台坐标
+// 没有新点击或参数为空时返回 FALSE
+BOOL GetMouseInput(MouseInput *mouse);
 #endif

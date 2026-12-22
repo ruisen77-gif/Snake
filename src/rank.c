@@ -4,18 +4,27 @@
 #include <windows.h>
 #include "console.h"
 
-// 两张地图各自的存档文件名，下标与地图类型编号一一对应
+// 六张地图各自的排行榜存档文件
+// 前两个文件名保持不变，兼容旧版排行榜数据
 static const wchar_t *g_rankFiles[RANK_MAP_COUNT] =
 {
-    L"rank_classic.dat",             // 0：经典地图
-    L"rank_wrap.dat"                 // 1：穿墙地图
+    L"rank_classic.dat",     // 0：方寸围城
+    L"rank_wrap.dat",        // 1：环游原野
+    L"rank_island.dat",      // 2：四角群岛
+    L"rank_tower.dat",       // 3：双塔长廊
+    L"rank_corridor.dat",    // 4：折角回廊
+    L"rank_crossroad.dat"    // 5：交错栈道
 };
 
-// 两张地图的显示名称，用于排行榜标题
+// 六张地图对应的排行榜显示名称
 static const wchar_t *g_rankNames[RANK_MAP_COUNT] =
 {
-    L"经典地图",                     // 0：经典地图
-    L"穿墙地图"                      // 1：穿墙地图
+    L"方寸围城",
+    L"环游原野",
+    L"四角群岛",
+    L"双塔长廊",
+    L"折角回廊",
+    L"交错栈道"
 };
 
 #define RANK_NAME_COL   12           // 名字列固定显示宽度（按列算，不是字符数）
