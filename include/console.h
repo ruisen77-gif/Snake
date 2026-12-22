@@ -39,4 +39,10 @@ const char *DisplayHint(void);
 /* 计算地图居中位置 */
 void FramePosition(int *left, int *top);
 
+/* 关闭控制台快速编辑模式 */
+void DisableQuickEdit(void);
+
+/* 恢复控制台输入模式 */
+void RestoreInputMode(void);
+
 #endif

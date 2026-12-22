@@ -684,6 +684,9 @@ int main(int argc, char **argv)
     /* 隐藏光标 */
     HideCursor();
 
+    /* 禁用快速编辑模式，防止鼠标点击卡死 */
+    DisableQuickEdit();
+
     /* 保存本次程序运行期间的玩家名称 */
     wchar_t playerName[NAME_LEN] = {0};
 
@@ -699,6 +702,7 @@ int main(int argc, char **argv)
         /* 恢复控制台环境 */
         ClearScreen();
         RestoreDisplay();
+        RestoreInputMode();
         RestoreConsoleCursor();
 
         /* 恢复原控制台编码 */
@@ -771,6 +775,7 @@ int main(int argc, char **argv)
     /* 清理并恢复控制台环境 */
     ClearScreen();
     RestoreDisplay();
+    RestoreInputMode();
     RestoreConsoleCursor();
 
     /* 恢复原控制台编码 */

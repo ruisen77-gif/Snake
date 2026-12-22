@@ -1086,10 +1086,10 @@ SettingResult SettingRun(int *mapIndex, int *level)
                 needRender = 1;
             }
         
-            /* 点击速度档位 */
+            /* 点击速度档位，仅刷新速度条 */
             if (HandleSpeedMouse(&mouse))
             {
-                needRender = 1;
+                RenderSpeed();
             }
         
             /* 点击开始游戏按钮 */
