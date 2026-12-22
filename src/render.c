@@ -33,16 +33,6 @@ static void PutTextAt(CHAR_INFO *row, int col, const char *text)
     }
 }
 
-// 右对齐写一段文本，用于右下角的操作提示
-static void PutTextRight(CHAR_INFO *row, const char *text)
-{
-    int len = (int)strlen(text);
-    int col = WIDTH - len;
-    if (col < 0)
-        col = 0;
-    PutTextAt(row, col, text);
-}
-
 // 居中写一段文本，attr 决定底色，用于结算横幅和信息条
 static void PutTextCenter(CHAR_INFO frame[][WIDTH], int row, const char *text, unsigned short attr)
 {
@@ -196,8 +186,8 @@ static void DrawStateBanner(CHAR_INFO frame[][WIDTH], const Game *game)
                       BANNER_ATTR);
 
         // 第二行：本局成绩
-        snprintf(line, sizeof line, "  SCORE %d   LEN %d   %s   LV%d  ",
-                 game->score, game->snake.length, MapName((int)game->snake.mode), game->difficulty);
+    snprintf(line, sizeof line, "  SCORE %d   LEN %d   LV%d  ",
+         game->score, game->snake.length, game->difficulty);
         PutTextCenter(frame, mid, line, INFO_ATTR);
 
         // 第三行：下一步操作（主循环里的 WaitResult 负责真正等待按键）
@@ -274,29 +264,31 @@ void RenderGame(const Game *game, const wchar_t *playerName)
     // 7. 中文状态栏：分两行显示，避免信息拥挤
 
     /* 第一行：玩家、地图、操作提示 */
-    wprintf(
+    swprintf(
        playerInfo,
        sizeof(playerInfo) / sizeof(playerInfo[0]),
        L"玩家：%.20ls",
        playerName != NULL ? playerName : L"未知"
     );
 
-    utWideTextAt(
+    PutWideTextAt(
        frame[HEIGHT - 3],
        0,
         playerInfo,
         34
     );
 
+
+    // 获取当前地图名称和难度，写入宽字符数组
     wchar_t mapInfo[32];
 
     swprintf(
         mapInfo,
         sizeof(mapInfo) / sizeof(mapInfo[0]),
-        L"地图：%ls",
-        GetMapName(game->map.mode)
+        L"地图：%ls  LV%d",
+        GetMapName(game->map.mode),
+        game->difficulty
     );
-
     PutWideTextAt(
         frame[HEIGHT - 3],
         36,
