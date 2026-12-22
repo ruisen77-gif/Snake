@@ -15,6 +15,7 @@
         INPUT_ZOOM_IN,    // 放大
         INPUT_ZOOM_OUT,   // 缩小
         INPUT_AUTO,       // 自动缩放
+        INPUT_SOUND,    // F5 音效开关
         INPUT_EXIT       //ESC键，退出游戏
     }  InputKey;
     // 鼠标事件类型

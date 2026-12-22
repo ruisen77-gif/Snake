@@ -21,10 +21,14 @@
         "src/name.c",
         "src/rank.c",
         "src/render.c",
+        "src/setting.c",
         "src/snake.c",
+        "src/sound.c",
         "-o",
         "Snake.exe",
-        "-luser32"
+        "-luser32",
+        "-lwinmm",
+        "-lm"
       ],
       "options": {
         "cwd": "${workspaceFolder}"
