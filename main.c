@@ -274,14 +274,19 @@ static InputKey WaitForChoice(void)
     return key;
 }
 
-static void DrawFrame(const Game *game)
+static void DrawFrame(
+    const Game *game,
+    const wchar_t *playerName)
 {
-    RenderGame(game);
+    RenderGame(game, playerName);
     fflush(stdout);
 }
 
 /* 一次移动期间最多成功转向一次。暂停不会重置这个限制。 */
-static void PlayRound(Game *game, int *turned)
+static void PlayRound(
+    Game *game,
+    int *turned,
+    const wchar_t *playerName)
 {
     /* 进入游戏时清除原有菜单 */
     ClearScreen();
@@ -290,7 +295,7 @@ static void PlayRound(Game *game, int *turned)
     DisplayChanged();
     
     /* 绘制初始游戏画面 */
-    DrawFrame(game);
+    DrawFrame(game, playerName);
     
     /* 记录上一次移动时间 */
     DWORD lastMove = GetTickCount();
@@ -322,7 +327,7 @@ static void PlayRound(Game *game, int *turned)
         if (DisplayChanged() || zoom)
         {
             ClearScreen();
-            DrawFrame(game);
+            DrawFrame(game, playerName);
         }
         /* 按 ESC 保留游戏进度并返回主菜单 */
         if (key == INPUT_EXIT)
@@ -347,7 +352,7 @@ static void PlayRound(Game *game, int *turned)
             }
         
             /* 更新游戏画面 */
-            DrawFrame(game);
+            DrawFrame(game, playerName);
         
             /* 重置移动时间 */
             lastMove = GetTickCount();
@@ -394,7 +399,7 @@ static void PlayRound(Game *game, int *turned)
                 }
             
                 /* 绘制游戏画面 */
-                DrawFrame(game);
+                DrawFrame(game, playerName);
             }
         
             /* 更新时间 */
@@ -545,7 +550,7 @@ static void RunGame(Game *game, RankTable *ranks,
     while (game->snake.head != NULL)
     {
         /* 运行一局游戏 */
-        PlayRound(game, turned);
+       PlayRound(game, turned, playerName);
 
         /* ESC 返回菜单，保留游戏进度 */
         if (game->state == STATE_PAUSED)
@@ -576,7 +581,7 @@ static void RunGame(Game *game, RankTable *ranks,
         RankSave(ranks, RankFileForMap(mode));
 
         /* 绘制游戏结束界面 */
-        DrawFrame(game);
+        DrawFrame(game, playerName);
 
         /* ESC 返回主菜单 */
         if (WaitForChoice() == INPUT_EXIT)
