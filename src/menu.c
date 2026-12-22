@@ -3,6 +3,7 @@
 #include "input.h"
 #include <wchar.h>
 #include "console.h"
+#include "sound.h"
 
 static int menuDrawn = 0;
 static int g_confirmed = 0;     //是否按下了确认
@@ -362,4 +363,209 @@ int ChooseSetting(const wchar_t *title, const wchar_t *items[], int count, int d
                 break;
         }
     }
+}
+
+/* ================= 玩法说明界面 ================= */
+
+/*
+ * 功能：显示游戏玩法说明
+ *
+ * Enter / ESC：返回主菜单
+ * F2 / F3 / F4：调整显示大小
+ * F5：切换音效
+ */
+void ShowHelp(void)
+{
+    HANDLE out = GetStdHandle(STD_OUTPUT_HANDLE);
+
+    CONSOLE_SCREEN_BUFFER_INFO info;
+
+    SMALL_RECT view;
+
+    int needRender = 1;
+
+    /* 玩法说明内容 */
+    const wchar_t *lines[] =
+    {
+        L"==========================================",
+        L"HOW TO PLAY",
+        L"游 戏 玩 法 说 明",
+        L"==========================================",
+
+        L"",
+
+        L"【基本操作】",
+        L"W / A / S / D 或方向键控制蛇身移动",
+        L"SPACE 暂停或继续游戏",
+        L"ESC 返回主菜单并保留当前进度",
+
+        L"",
+
+        L"【食物规则】",
+        L"白色食物：增加10分，蛇身增长一格",
+        L"每吃3个白色食物，有机会生成红色食物",
+        L"红色食物：限时8秒，奖励20至100分",
+        L"越早吃到红色食物，获得的分数越高",
+
+        L"",
+
+        L"【地图规则】",
+        L"方寸围城不可穿墙，其余五张地图可以穿墙",
+        L"撞击灰色障碍物或自身会导致游戏失败",
+        L"占满地图所有可用格子即可获得胜利",
+
+        L"",
+
+        L"F2 缩小   F3 放大   F4 自动缩放   F5 音效",
+
+        L"==========================================",
+        L"按 ENTER 或 ESC 返回主菜单"
+    };
+
+    /* 自动计算总行数 */
+    int count = (int)(sizeof(lines) / sizeof(lines[0]));
+
+    /* 保存原有控制台颜色 */
+    if (!GetConsoleScreenBufferInfo(out, &info))
+    {
+        return;
+    }
+
+    WORD oldColor = info.wAttributes;
+
+    /* 隐藏光标 */
+    HideCursor();
+
+    while (1)
+    {
+        /* 仅在需要时重新绘制 */
+        if (needRender)
+        {
+            ClearScreen();
+
+            /* 获取当前控制台窗口信息 */
+            if (!GetConsoleScreenBufferInfo(out, &info))
+            {
+                break;
+            }
+
+            view = info.srWindow;
+
+            /* 获取窗口高度 */
+            int height = view.Bottom - view.Top + 1;
+
+            /* 计算垂直居中位置 */
+            int top = view.Top;
+
+            if (height > count)
+            {
+                top += (height - count) / 2;
+            }
+
+            /* 逐行绘制说明内容 */
+            for (int i = 0; i < count; i++)
+            {
+                /* 防止超出窗口范围 */
+                if (top + i > view.Bottom)
+                {
+                    break;
+                }
+
+                /* 标题及分隔线：青色 */
+                if (i <= 3 || i == 22)
+                {
+                    SetConsoleTextAttribute(out, 11);
+                }
+
+                /* 分类标题：亮绿色 */
+                else if (i == 5 || i == 10 || i == 16)
+                {
+                    SetConsoleTextAttribute(out, 10);
+                }
+
+                /* 红色食物说明：亮红色 */
+                else if (i == 13 || i == 14)
+                {
+                    SetConsoleTextAttribute(out, 12);
+                }
+
+                /* 快捷键和返回提示：黄色 */
+                else if (i == 21 || i == 23)
+                {
+                    SetConsoleTextAttribute(out, 14);
+                }
+
+                /* 普通说明文字：白色 */
+                else
+                {
+                    SetConsoleTextAttribute(out, 7);
+                }
+
+                /* 居中输出当前行 */
+                CenterLine(out, view, top + i, lines[i]);
+            }
+
+            /* 恢复原控制台颜色 */
+            SetConsoleTextAttribute(out, oldColor);
+
+            needRender = 0;
+        }
+
+        Sleep(10);
+
+        /* 获取键盘输入 */
+        InputKey key = GetInput();
+
+        /* 返回主菜单 */
+        if (key == INPUT_CONFIRM || key == INPUT_EXIT)
+        {
+            SoundPlay(SOUND_CONFIRM);
+
+            break;
+        }
+
+        /* 缩小窗口 */
+        if (key == INPUT_ZOOM_OUT)
+        {
+            ScaleDisplay(-1);
+
+            needRender = 1;
+        }
+
+        /* 放大窗口 */
+        else if (key == INPUT_ZOOM_IN)
+        {
+            ScaleDisplay(1);
+
+            needRender = 1;
+        }
+
+        /* 自动缩放 */
+        else if (key == INPUT_AUTO)
+        {
+            ScaleDisplay(0);
+
+            needRender = 1;
+        }
+
+        /* 切换音效 */
+        else if (key == INPUT_SOUND)
+        {
+            SoundSetEnabled(!SoundIsEnabled());
+
+            if (SoundIsEnabled())
+            {
+                SoundPlay(SOUND_CONFIRM);
+            }
+        }
+
+        /* 检查窗口尺寸变化 */
+        if (DisplayChanged())
+        {
+            needRender = 1;
+        }
+    }
+
+    /* 恢复控制台颜色 */
+    SetConsoleTextAttribute(out, oldColor);
 }

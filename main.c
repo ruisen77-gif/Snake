@@ -743,6 +743,12 @@ int main(int argc, char **argv)
                     &turned);
         }
 
+        /* 查看玩法说明 */
+        else if (choice == MENU_HELP)
+        {
+            ShowHelp();
+        }
+        
         /* 查看排行榜 */
         else if (choice == MENU_RANK)
         {
