@@ -92,20 +92,12 @@ void MenuRender(MenuState State, const wchar_t *playerName)
     const wchar_t *options[MENU_COUNT] =
     {
         L"开始游戏",
-<<<<<<< HEAD
-        L"继续游戏",
-=======
         g_canContinue ? L"继续游戏" : L"继续（无）",
->>>>>>> main
         L"玩法说明",
         L"查看排行榜",
         L"修改名称",
         L"退出游戏"
-<<<<<<< HEAD
-    };   
-=======
     };
->>>>>>> main
     
     CenterLine(out, view, top, bar);
     
@@ -164,12 +156,6 @@ void MenuRender(MenuState State, const wchar_t *playerName)
 //输入处理菜单
 void MenuHandleInput(MenuState *State, InputKey key)
 {
-    // 参数保护，防止空指针访问
-    if (State == NULL)
-    {
-        return;
-    }
-
     switch (key)
     {
         case INPUT_UP:

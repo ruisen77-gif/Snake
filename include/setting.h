@@ -3,10 +3,7 @@
 #define SETTING_H
 
 #include <windows.h>
-<<<<<<< HEAD
-=======
 #include <wchar.h>
->>>>>>> main
 #include "input.h"
 #include "rank.h"
 
@@ -20,13 +17,6 @@ typedef enum
     SETTING_CONFIRM = 1     // 确认开始游戏
 } SettingResult;
 
-<<<<<<< HEAD
-// 初始化并运行游戏设置界面
-// mapIndex：返回选择的地图编号（0~5）
-// level：返回选择的速度档位（1~5）
-// 返回：SETTING_CONFIRM 或 SETTING_CANCEL
-SettingResult SettingRun(int *mapIndex, int *level);
-=======
 /*
  * 功能：初始化并运行游戏设置界面
  *
@@ -41,6 +31,5 @@ SettingResult SettingRun(int *mapIndex, int *level);
 SettingResult SettingRun(int *mapIndex,
                          int *level,
                          const wchar_t *playerName);
->>>>>>> main
 
 #endif

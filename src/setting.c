@@ -7,33 +7,6 @@
 #include "console.h"
 #include "input.h"
 #include "rank.h"
-<<<<<<< HEAD
-
-/* ================= 设置界面配置 ================= */
-
-
-// 六张地图的显示名称
-// 内部编号保持与地图数组下标一致
-static const wchar_t *g_mapNames[6] =
-{
-    L"方寸围城",
-    L"环游原野",
-    L"四角群岛",
-    L"双塔长廊",
-    L"折角回廊",
-    L"交错栈道"
-};
-
-// 五档速度对应的初始移动间隔
-static const int g_speedValues[5] =
-{
-    280, 240, 200, 160, 120
-};
-
-// 地图卡片坐标
-#define CARD_WIDTH  16
-#define CARD_HEIGHT 8
-=======
 #include "map.h"
 #include "game.h"
 #include "sound.h"
@@ -95,7 +68,6 @@ static const int g_speedValues[5] =
 
 /* 未选中的色块：灰色 */
 #define SPEED_INACTIVE BACKGROUND_INTENSITY
->>>>>>> main
 
 static const int g_cardX[3] = { 2, 19, 36 };
 static const int g_cardY[2] = { 3, 12 };
@@ -110,15 +82,12 @@ static RankTable g_settingRank;
 // 当前控制台可视区域
 static SMALL_RECT g_view;
 
-<<<<<<< HEAD
-=======
 /* 设置界面水平偏移量 */
 static int g_offsetX = 0;
 
 /* 设置界面垂直偏移量 */
 static int g_offsetY = 0;
 
->>>>>>> main
 /* ================= 控制台绘制工具 ================= */
 
 // 设置文字颜色
@@ -129,32 +98,6 @@ static void SetColor(WORD color)
     SetConsoleTextAttribute(output, color);
 }
 
-<<<<<<< HEAD
-// 在指定位置输出宽字符
-// 坐标以控制台当前可视区域左上角为原点
-static void PutText(int x, int y, const wchar_t *str)
-{
-    HANDLE output = GetStdHandle(STD_OUTPUT_HANDLE);
-    COORD pos;
-    DWORD written;
-
-    if (str == NULL)
-        return;
-
-    pos.X = (SHORT)(g_view.Left + x);
-    pos.Y = (SHORT)(g_view.Top + y);
-
-    if (pos.X < 0 || pos.Y < 0)
-        return;
-
-    if (!SetConsoleCursorPosition(output, pos))
-        return;
-
-    WriteConsoleW(
-        output,
-        str,
-        (DWORD)wcslen(str),
-=======
 /*
  * 功能：在指定逻辑坐标输出文本
  * 自动应用设置界面的居中偏移量
@@ -230,28 +173,11 @@ static void PutText(int x, int y, const wchar_t *str)
         output,
         str,
         (DWORD)count,
->>>>>>> main
         &written,
         NULL
     );
 }
 
-<<<<<<< HEAD
-// 获取当前控制台可视区域
-static int UpdateView(void)
-{
-    HANDLE output = GetStdHandle(STD_OUTPUT_HANDLE);
-    CONSOLE_SCREEN_BUFFER_INFO info;
-
-    if (!GetConsoleScreenBufferInfo(output, &info))
-        return 0;
-
-    g_view = info.srWindow;
-
-    return 1;
-}
-
-=======
 /*
  * 功能：获取当前控制台可见区域
  * 并计算设置界面的居中偏移量
@@ -300,7 +226,6 @@ static int UpdateView(void)
 
     return 1;
 }
->>>>>>> main
 /* ================= 排行榜处理 ================= */
 
 // 根据当前选择的地图加载排行榜
@@ -319,9 +244,6 @@ static void LoadSettingRank(int mapIndex)
     }
 }
 
-<<<<<<< HEAD
-// 绘制右侧排行榜
-=======
 /*
  * 功能：绘制矩形边框
  *
@@ -430,23 +352,10 @@ static void FormatRankName(wchar_t *dest,
 /*
  * 功能：绘制设置界面右侧排行榜
  */
->>>>>>> main
 static void RenderSettingRank(void)
 {
     wchar_t line[128];
 
-<<<<<<< HEAD
-    int x = 55;
-    int y = 3;
-
-    SetColor(11);
-
-    PutText(x, y++, L"+--------------------------+");
-    PutText(x, y++, L"|       当前地图 TOP10      |");
-    PutText(x, y++, L"+--------------------------+");
-
-    SetColor(7);
-=======
     wchar_t name[NAME_LEN];
 
     int x = RANK_X;
@@ -472,51 +381,10 @@ static void RenderSettingRank(void)
     /* ================= 当前地图 ================= */
 
     SetColor(14);
->>>>>>> main
 
     swprintf(
         line,
         128,
-<<<<<<< HEAD
-        L"| 地图：%ls",
-        g_mapNames[g_selectedMap]
-    );
-
-    PutText(x, y++, line);
-
-    PutText(x, y++, L"| 排名     玩家       分数");
-    PutText(x, y++, L"|--------------------------");
-
-    for (int i = 0; i < RANK_MAX; i++)
-    {
-        if (i < g_settingRank.valid_num)
-        {
-            swprintf(
-                line,
-                128,
-                L"| %02d       %-8ls %5d",
-                i + 1,
-                g_settingRank.data[i].name,
-                g_settingRank.data[i].score
-            );
-        }
-        else
-        {
-            swprintf(
-                line,
-                128,
-                L"| %02d       --------      0",
-                i + 1
-            );
-        }
-
-        PutText(x, y++, line);
-    }
-
-    SetColor(11);
-    PutText(x, y, L"+--------------------------+");
-
-=======
         L"地图：%ls",
         GetMapName((MapMode)g_selectedMap)
     );
@@ -610,67 +478,11 @@ static void RenderSettingRank(void)
             L"--------------------------");
 
     /* 恢复默认颜色 */
->>>>>>> main
     SetColor(7);
 }
 
 /* ================= 地图卡片绘制 ================= */
 
-<<<<<<< HEAD
-// 绘制单张地图卡片
-static void RenderMapCard(int index)
-{
-    int row = index / 3;
-    int col = index % 3;
-
-    int x = g_cardX[col];
-    int y = g_cardY[row];
-
-    int selected = (index == g_selectedMap);
-
-    wchar_t title[64];
-
-    WORD normalColor = 7;
-    WORD selectedColor = 10;
-
-    SetColor(selected ? selectedColor : normalColor);
-
-    // 上边框
-    PutText(x, y, L"+--------------+");
-
-    // 地图名称：卡片宽度为16个控制台显示列
-    // 中文字符占两列，因此不能直接使用 %-10ls 控制显示宽度
-    swprintf(
-        title,
-        64,
-        L"|%02d %ls  |",
-        index + 1,
-        g_mapNames[index]
-    );
-
-PutText(x, y + 1, title);
-
-    // 中间预览区域
-    PutText(x, y + 2, L"|              |");
-    PutText(x, y + 3, L"|              |");
-
-    // 地图预览暂时使用占位文字
-    PutText(x + 1, y + 2, L"地图预览待接入");
-
-    PutText(x, y + 4, L"|              |");
-
-    if (index == 0)
-    {
-        PutText(x + 1, y + 5, L"边界致命");
-    }
-    else
-    {
-        PutText(x + 1, y + 5, L"允许穿墙");
-    }
-
-    PutText(x, y + 6, L"+--------------+");
-
-=======
 /*
  * 功能：判断缩略图中的一个区域
  * 是否包含实际地图中的障碍物
@@ -850,7 +662,6 @@ static void RenderMapCard(int index)
     PutText(x, y + 8, L"+--------------+");
 
     /* 恢复默认颜色 */
->>>>>>> main
     SetColor(7);
 }
 
@@ -863,58 +674,16 @@ static void RenderAllMaps(void)
     }
 }
 
-<<<<<<< HEAD
-/* ================= 速度选择绘制 ================= */
-
-// 绘制五档速度选择条
-=======
 /*
  * 功能：绘制五档分段式速度条
  *
  * 亮绿色：已达到的速度档位
  * 灰色：未达到的速度档位
  */
->>>>>>> main
 static void RenderSpeed(void)
 {
     wchar_t line[64];
 
-<<<<<<< HEAD
-    PutText(2, 22, L"初始速度选择：");
-
-    for (int i = 0; i < 5; i++)
-    {
-        int x = 4 + i * 9;
-
-        if (g_selectedLevel == i + 1)
-        {
-            SetColor(10);
-
-            swprintf(
-                line,
-                64,
-                L"[ %d档 ]",
-                i + 1
-            );
-        }
-        else
-        {
-            SetColor(7);
-
-            swprintf(
-                line,
-                64,
-                L"  %d档  ",
-                i + 1
-            );
-        }
-
-        PutText(x, 23, line);
-    }
-
-    SetColor(7);
-
-=======
     /* 色块字符串 */
     wchar_t block[SPEED_BLOCK_WIDTH + 1];
 
@@ -976,30 +745,10 @@ static void RenderSpeed(void)
 
     int speed = SpeedFor(g_selectedLevel, 0);
 
->>>>>>> main
     swprintf(
         line,
         64,
         L"当前间隔：%d ms",
-<<<<<<< HEAD
-        g_speedValues[g_selectedLevel - 1]
-    );
-
-    PutText(2, 25, line);
-}
-
-/* ================= 开始按钮 ================= */
-
-// 绘制开始游戏按钮
-static void RenderStartButton(void)
-{
-    SetColor(10);
-
-    PutText(65, 23, L"+------------------+");
-    PutText(65, 24, L"|   开始游戏 ENTER   |");
-    PutText(65, 25, L"+------------------+");
-
-=======
         speed
     );
 
@@ -1104,21 +853,12 @@ static void RenderSoundStatus(void)
     }
 
     /* 恢复默认颜色 */
->>>>>>> main
     SetColor(7);
 }
 
 /* ================= 整体界面绘制 ================= */
 
 // 绘制设置界面
-<<<<<<< HEAD
-static void SettingRender(void)
-{
-    ClearScreen();
-
-    if (!UpdateView())
-        return;
-=======
 static void SettingRender(const wchar_t *playerName)
 {
     ClearScreen();
@@ -1150,7 +890,6 @@ static void SettingRender(const wchar_t *playerName)
 
         return;
     }
->>>>>>> main
 
     SetColor(11);
 
@@ -1158,11 +897,6 @@ static void SettingRender(const wchar_t *playerName)
 
     SetColor(7);
 
-<<<<<<< HEAD
-    PutText(2, 1, L"游戏设置");
-    PutText(55, 1, L"请选择地图和初始速度");
-
-=======
     /* 左侧标题 */
     PutText(2, 1, L"游戏设置");
 
@@ -1178,7 +912,6 @@ static void SettingRender(const wchar_t *playerName)
     PutText(55, 1, L"请选择地图和初始速度");
 
     /* 绘制六张地图 */
->>>>>>> main
     RenderAllMaps();
 
     RenderSettingRank();
@@ -1228,34 +961,6 @@ static void HandleMapKey(InputKey key)
     LoadSettingRank(g_selectedMap);
 }
 
-<<<<<<< HEAD
-// 鼠标点击地图卡片
-static int HandleMapMouse(const MouseInput *mouse)
-{
-    if (mouse == NULL ||
-        mouse->type != MOUSE_LEFT_CLICK)
-        return 0;
-
-    for (int i = 0; i < MAP_COUNT; i++)
-    {
-        int row = i / 3;
-        int col = i % 3;
-
-        int x = g_cardX[col];
-        int y = g_cardY[row];
-
-        if (mouse->x >= x &&
-            mouse->x <= x + CARD_WIDTH &&
-            mouse->y >= y &&
-            mouse->y <= y + CARD_HEIGHT)
-        {
-            if (g_selectedMap != i)
-            {
-                g_selectedMap = i;
-                LoadSettingRank(g_selectedMap);
-            }
-
-=======
 /*
  * 功能：处理鼠标点击地图卡片
  *
@@ -1300,7 +1005,6 @@ static int HandleMapMouse(const MouseInput *mouse)
             /* 加载对应地图排行榜 */
             LoadSettingRank(g_selectedMap);
 
->>>>>>> main
             return 1;
         }
     }
@@ -1308,25 +1012,6 @@ static int HandleMapMouse(const MouseInput *mouse)
     return 0;
 }
 
-<<<<<<< HEAD
-// 鼠标点击速度档位
-static int HandleSpeedMouse(const MouseInput *mouse)
-{
-    if (mouse == NULL ||
-        mouse->type != MOUSE_LEFT_CLICK)
-        return 0;
-
-    if (mouse->y != 23)
-        return 0;
-
-    for (int i = 0; i < 5; i++)
-    {
-        int x = 4 + i * 9;
-
-        if (mouse->x >= x && mouse->x <= x + 6)
-        {
-            g_selectedLevel = i + 1;
-=======
 /*
  * 功能：根据鼠标点击位置选择速度档位
  */
@@ -1369,7 +1054,6 @@ static int HandleSpeedMouse(const MouseInput *mouse)
             /* 更新当前速度档位 */
             g_selectedLevel = level;
 
->>>>>>> main
             return 1;
         }
     }
@@ -1377,25 +1061,6 @@ static int HandleSpeedMouse(const MouseInput *mouse)
     return 0;
 }
 
-<<<<<<< HEAD
-// 鼠标点击开始游戏按钮
-static int HandleStartMouse(const MouseInput *mouse)
-{
-    if (mouse == NULL ||
-        mouse->type != MOUSE_LEFT_CLICK)
-        return 0;
-
-    return mouse->x >= 65 &&
-           mouse->x < 85 &&
-           mouse->y >= 23 &&
-           mouse->y <= 25;
-}
-
-/* ================= 设置界面主函数 ================= */
-
-// 设置界面入口
-SettingResult SettingRun(int *mapIndex, int *level)
-=======
 /*
  * 功能：判断鼠标是否点击开始游戏按钮
  */
@@ -1419,7 +1084,6 @@ static int HandleStartMouse(const MouseInput *mouse)
 // 设置界面入口
 SettingResult SettingRun(int *mapIndex, int *level, 
                          const wchar_t *playerName)
->>>>>>> main
 {
     if (mapIndex == NULL || level == NULL)
         return SETTING_CANCEL;
@@ -1432,11 +1096,7 @@ SettingResult SettingRun(int *mapIndex, int *level,
 
     HideCursor();
 
-<<<<<<< HEAD
-    SettingRender();
-=======
     SettingRender(playerName);
->>>>>>> main
 
     while (1)
     {
@@ -1448,14 +1108,6 @@ SettingResult SettingRun(int *mapIndex, int *level,
 
         int needRender = 0;
 
-<<<<<<< HEAD
-        // ESC 返回主菜单
-        if (key == INPUT_EXIT)
-        {
-            RestoreConsoleCursor();
-            return SETTING_CANCEL;
-        }
-=======
         /* F5：开启或关闭音效 */
         if (key == INPUT_SOUND)
         {
@@ -1524,7 +1176,6 @@ SettingResult SettingRun(int *mapIndex, int *level,
         {
             continue;
         }
->>>>>>> main
 
         // Enter 确认开始游戏
         if (key == INPUT_CONFIRM)
@@ -1537,33 +1188,6 @@ SettingResult SettingRun(int *mapIndex, int *level,
             return SETTING_CONFIRM;
         }
 
-<<<<<<< HEAD
-        // 键盘切换地图
-        int oldMap = g_selectedMap;
-
-        HandleMapKey(key);
-
-        if (oldMap != g_selectedMap)
-            needRender = 1;
-
-        // 鼠标输入
-        if (GetMouseInput(&mouse))
-        {
-            if (HandleMapMouse(&mouse))
-                needRender = 1;
-
-            if (HandleSpeedMouse(&mouse))
-                needRender = 1;
-
-            // 点击开始游戏
-            if (HandleStartMouse(&mouse))
-            {
-                *mapIndex = g_selectedMap;
-                *level = g_selectedLevel;
-
-                RestoreConsoleCursor();
-
-=======
        /* ================= 键盘切换地图 ================= */
 
         /* 保存切换前的地图编号 */
@@ -1619,7 +1243,6 @@ SettingResult SettingRun(int *mapIndex, int *level,
             
                 RestoreConsoleCursor();
             
->>>>>>> main
                 return SETTING_CONFIRM;
             }
         }
@@ -1629,10 +1252,6 @@ SettingResult SettingRun(int *mapIndex, int *level,
             needRender = 1;
 
         if (needRender)
-<<<<<<< HEAD
-            SettingRender();
-=======
             SettingRender(playerName);
->>>>>>> main
     }
 }
