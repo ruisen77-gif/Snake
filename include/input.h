@@ -32,26 +32,4 @@
         MOUSE_RIGHT_CLICK // 鼠标右键点击
     } MouseEventType;
 
-    // 鼠标输入信息
-    typedef struct
-    {
-        MouseEventType type; // 鼠标事件类型
-        SHORT x;              // 控制台列坐标
-        SHORT y;              // 控制台行坐标
-    } MouseInput;
-
-/*
- * 判断游戏窗口是否处于前台
- *
- * 返回1：允许接收游戏输入
- * 返回0：游戏窗口失去焦点
- */
-int IsGameWindowActive(void);    
-
-InputKey GetInput(void);
-
-// 获取鼠标输入
-// 有鼠标点击时返回 TRUE，并通过 mouse 保存事件和控制台坐标
-// 没有新点击或参数为空时返回 FALSE
-BOOL GetMouseInput(MouseInput *mouse);
 #endif

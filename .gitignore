@@ -1,0 +1,4 @@
+*.exe
+*.o
+rank_*.dat
+rank_*.dat.tmp
