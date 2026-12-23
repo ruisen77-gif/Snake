@@ -17,8 +17,6 @@
 | ![暂停时查看当前分数和长度](docs/images/pause.webp) | ![失败后选择重新开始或返回主菜单](docs/images/gameover.webp) |
 | 按 Space 继续，按 Esc 保留进度并返回 | 按 Enter 重玩，按 Esc 返回主菜单 |
 
-> 截图来自早期 GDI 版本。当前版本已为蛇头增加随移动方向转动的像素眼睛。
-
 ## 快速运行
 
 准备一台 Windows 电脑，在终端执行 `gcc --version`，确认 MinGW-w64 的 GCC 已加入 PATH。项目使用 Windows 自带的图形和多媒体接口，无需另装游戏引擎。
