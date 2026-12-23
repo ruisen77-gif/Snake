@@ -15,26 +15,68 @@
 #define CORAL RGB(255,110,120)
 static HFONT fonts[3];
 
-const wchar_t *GuiRecordResult(const Game *g,const wchar_t *player)
+const wchar_t *GuiRecordResult(const Game *g,
+                               const wchar_t *player)
 {
-    if (!g || (g->state!=STATE_WIN && g->state!=STATE_GAMEOVER)) return NULL;
-    if (!player || !*player) return L"玩家名称为空，本局未保存。";
-    const wchar_t *path=RankFileForMap(g->map.mode);
-    if (!path) return L"地图编号无效，本局未保存。";
-    RankTable table={0};
-    RankLoadResult status=RankLoad(&table,path);
-    if (status==RANK_LOAD_CORRUPT)
-        return L"当前地图排行榜已损坏。已保留原文件，本局未保存。";
-    if (status!=RANK_LOAD_OK && status!=RANK_LOAD_NOT_FOUND)
-        return L"当前地图排行榜读取失败，本局未保存。";
-    if (table.valid_num==RANK_MAX && g->score<=table.data[RANK_MAX-1].score)
+    /* 只允许已经结束的对局记录成绩 */
+    if (!g || (g->state != STATE_WIN &&
+               g->state != STATE_GAMEOVER))
+    {
         return NULL;
-    RankAdd(&table,player,g->score);
-    if (!RankSave(&table,path))
+    }
+
+    /* 零分及负分不参与排行榜 */
+    if (g->score <= 0)
+    {
+        return NULL;
+    }
+
+    /* 检查玩家名称 */
+    if (!player || !*player)
+    {
+        return L"玩家名称为空，本局未保存。";
+    }
+
+    /* 获取当前地图对应的排行榜文件 */
+    const wchar_t *path = RankFileForMap(g->map.mode);
+
+    if (!path)
+    {
+        return L"地图编号无效，本局未保存。";
+    }
+
+    /* 加载已有排行榜 */
+    RankTable table = {0};
+    RankLoadResult status = RankLoad(&table, path);
+
+    if (status == RANK_LOAD_CORRUPT)
+    {
+        return L"当前地图排行榜已损坏。已保留原文件，本局未保存。";
+    }
+
+    if (status != RANK_LOAD_OK &&
+        status != RANK_LOAD_NOT_FOUND)
+    {
+        return L"当前地图排行榜读取失败，本局未保存。";
+    }
+
+    /* 排行榜已满且没有超过最后一名 */
+    if (table.valid_num == RANK_MAX &&
+        g->score <= table.data[RANK_MAX - 1].score)
+    {
+        return NULL;
+    }
+
+    /* 添加成绩并保存 */
+    RankAdd(&table, player, g->score);
+
+    if (!RankSave(&table, path))
+    {
         return L"成绩写入失败，请检查文件权限和磁盘空间。";
+    }
+
     return NULL;
 }
-
 static void Label(HDC dc,int x,int y,int w,int h,int style,UINT align,COLORREF color,const wchar_t *s)
 {
     const int heights[]={16,19,26};
