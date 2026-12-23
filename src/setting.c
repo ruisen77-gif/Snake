@@ -1412,6 +1412,28 @@ SettingResult SettingRun(int *mapIndex, int *level,
             continue;
         }
 
+                /* 数字键 1~5 选择初始速度档位（窗口尺寸检查通过后才处理） */
+        if (key >= INPUT_LEVEL_1 && key <= INPUT_LEVEL_5)
+        {
+            int level = key - INPUT_LEVEL_1 + 1;
+
+            /* 档位没有变化时不重复播放音效、不重画 */
+            if (level != g_selectedLevel)
+            {
+                g_selectedLevel = level;
+
+                SoundPlay(SOUND_MENU_MOVE);
+
+                RenderSpeed();
+
+                /* 把更新后的速度条输出到控制台 */
+                FlushSettingBuffer();
+            }
+
+            continue;
+        }
+
+
         // Enter 确认开始游戏
         if (key == INPUT_CONFIRM)
         {

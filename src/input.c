@@ -52,6 +52,29 @@ static InputKey ReadKey(void)
     
     /* 音效开关 */
     if (IsKeyPressed(VK_F5)) return INPUT_SOUND;
+
+        /* 【新增】数字键 1~5 选择初始速度档位（同时支持主键盘和小键盘） */
+    if (IsKeyPressed('1') ||
+        IsKeyPressed(VK_NUMPAD1))
+        return INPUT_LEVEL_1;
+
+    if (IsKeyPressed('2') ||
+        IsKeyPressed(VK_NUMPAD2))
+        return INPUT_LEVEL_2;
+
+    if (IsKeyPressed('3') ||
+        IsKeyPressed(VK_NUMPAD3))
+        return INPUT_LEVEL_3;
+
+    if (IsKeyPressed('4') ||
+        IsKeyPressed(VK_NUMPAD4))
+        return INPUT_LEVEL_4;
+
+    if (IsKeyPressed('5') ||
+        IsKeyPressed(VK_NUMPAD5))
+        return INPUT_LEVEL_5;
+
+
     // 没有任何按键按下
     return INPUT_NONE;
 }
@@ -148,11 +171,14 @@ static BOOL GetConsoleMousePosition(POINT screenPoint, SHORT *x, SHORT *y)
 // 获取鼠标点击事件
 BOOL GetMouseInput(MouseInput *mouse)
 {
-    static int lastLeft = 0;
-    static int lastRight = 0;
+    static int lastLeft = 0;         // 上次左键状态，用于只在按下瞬间触发一次
+    static int lastRight = 0;        // 上次右键状态
+    static int initialized = 0;      // 是否已经记录过初始鼠标状态
 
     int nowLeft;
     int nowRight;
+    HWND hwnd;
+    HWND fg;
 
     POINT point;
 
@@ -161,10 +187,36 @@ BOOL GetMouseInput(MouseInput *mouse)
         return FALSE;
     }
 
+    mouse->type = MOUSE_NONE;
+
     nowLeft = IsKeyPressed(VK_LBUTTON);
     nowRight = IsKeyPressed(VK_RBUTTON);
 
-    // 只在鼠标刚按下时触发一次
+    /*
+     * 窗口失去焦点（或最小化）时不响应鼠标点击：
+     * 只同步按键状态，避免切回窗口时把之前按住/松开的点击误判成新点击
+     */
+    hwnd = GetConsoleWindow();
+    fg = GetForegroundWindow();
+    if (hwnd == NULL || fg == NULL ||
+        GetAncestor(fg, GA_ROOT) != hwnd || IsIconic(hwnd))
+    {
+        lastLeft = nowLeft;
+        lastRight = nowRight;
+        initialized = 1;
+        return FALSE;
+    }
+
+    /* 【新增】第一次调用只记录状态，不把进入界面前就按住的左键当成点击 */
+    if (!initialized)
+    {
+        lastLeft = nowLeft;
+        lastRight = nowRight;
+        initialized = 1;
+        return FALSE;
+    }
+
+    // 只在鼠标刚按下时触发一次，长按不会重复触发
     if (nowLeft && !lastLeft)
     {
         mouse->type = MOUSE_LEFT_CLICK;
