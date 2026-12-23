@@ -89,21 +89,66 @@ RoundAction GuiRoundStep(GuiRound *r, Game *g, DWORD now, int active)
             Turn(r, &g->snake, e.key);
     }
 
-    if (g->state == STATE_PLAYING && now - r->lastMove >= (DWORD)g->speed)
+    /* 游戏移动计时与延迟补偿 */
+    if (g->state == STATE_PLAYING)
     {
-        int eaten = g->eaten, whites = g->whiteCount;
-        UpdateGame(g);
-        r->turned = 0;
-        r->lastMove = now;
-        if (g->state == STATE_WIN || g->state == STATE_GAMEOVER)
+        /* 保存本次移动使用的时间间隔 */
+        DWORD interval = (DWORD)g->speed;
+    
+        /* 计算距离上一次移动经过的时间 */
+        DWORD moveElapsed = now - r->lastMove;
+    
+        if (interval > 0 && moveElapsed >= interval)
         {
-            SoundPlay(g->state == STATE_WIN ? SOUND_WIN : SOUND_GAMEOVER);
-            GuiInputClear();
-            return ROUND_FINISHED;
+            int eaten = g->eaten;
+            int whites = g->whiteCount;
+        
+            /*
+             * 正常情况下按固定时间间隔推进，
+             * 保留多余时间，减少累计误差。
+             *
+             * 如果延迟达到两个移动周期，
+             * 放弃积压时间，避免连续移动。
+             */
+            if (moveElapsed >= interval * 2)
+            {
+                r->lastMove = now;
+            }
+            else
+            {
+                r->lastMove += interval;
+            }
+        
+            /* 更新游戏逻辑 */
+            UpdateGame(g);
+        
+            /* 允许下一次转向 */
+            r->turned = 0;
+        
+            /* 判断游戏是否结束 */
+            if (g->state == STATE_WIN ||
+                g->state == STATE_GAMEOVER)
+            {
+                SoundPlay(g->state == STATE_WIN
+                          ? SOUND_WIN
+                          : SOUND_GAMEOVER);
+                
+                GuiInputClear();
+                
+                return ROUND_FINISHED;
+            }
+        
+            /* 判断是否吃到食物 */
+            if (g->eaten > eaten)
+            {
+                SoundPlay(g->whiteCount > whites
+                          ? SOUND_EAT
+                          : SOUND_EAT_RED);
+            }
+        
+            /* 通知主循环重新绘制画面 */
+            dirty = 1;
         }
-        if (g->eaten > eaten)
-            SoundPlay(g->whiteCount > whites ? SOUND_EAT : SOUND_EAT_RED);
-        dirty = 1;
     }
     return dirty ? ROUND_REDRAW : ROUND_IDLE;
 }
