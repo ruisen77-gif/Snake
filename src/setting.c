@@ -586,6 +586,25 @@ static void RenderSettingRank(void)
 #define PREVIEW_COLS      12
 #define PREVIEW_HALF_ROWS 6
 
+/* ================= 地图预览缓存 ================= */
+
+/* 单张地图的缩略图数据 */
+typedef struct
+{
+    /* 缩略图障碍物网格：1表示有墙，0表示空地 */
+    unsigned char grid[PREVIEW_HALF_ROWS][PREVIEW_COLS];
+
+    /* 是否允许穿墙 */
+    int canWrap;
+
+} MapPreviewCache;
+
+/* 六张地图的缩略图缓存 */
+static MapPreviewCache g_mapPreviews[MAP_COUNT];
+
+/* 缓存是否已经初始化 */
+static int g_previewReady = 0;
+
 /*
  * 纵向采样边界表（共 PREVIEW_HALF_ROWS + 1 个，上下镜像对称）
  *   0~3   上部障碍    （双塔的竖墙上段、回廊的上横墙、交错栈道的上竖墙上段）
@@ -646,65 +665,112 @@ static int PreviewBlockFilled(const GameMap *map,
 }
 
 /*
- * 功能：绘制地图缩略图
- *
- * x、y：缩略图区域左上角坐标（14 列 × 5 行的区域）
- * map：真实地图数据
- * selected：当前地图是否被选中
- *
- * 说明：内容为 12 列 × 3 行，在 14×5 区域里居中（左右各空 1 列、上下各空 1 行）；
- *      选中亮绿、未选中亮灰；只读取地图数据，不修改任何障碍物坐标。
+ * 功能：初始化所有地图的缩略图缓存
+ * 说明：整个程序运行期间只需要生成一次
  */
-static void RenderMapPreview(int x, int y,
-                             const GameMap *map,
-                             int selected)
+static void InitMapPreviewCache(void)
 {
-    /* 空地：黑底空格 */
+    /* 已经生成缓存，直接返回 */
+    if (g_previewReady)
+    {
+        return;
+    }
+
+    GameMap map;
+
+    /* 遍历全部地图 */
+    for (int i = 0; i < MAP_COUNT; i++)
+    {
+        /* 初始化真实地图 */
+        InitMap(&map, (MapMode)i);
+
+        /* 获取当前地图对应的缓存 */
+        MapPreviewCache *preview = &g_mapPreviews[i];
+
+        /* 保存穿墙规则 */
+        preview->canWrap = map.canWrap;
+
+        /* 遍历缩略图的每一行 */
+        for (int h = 0; h < PREVIEW_HALF_ROWS; h++)
+        {
+            int y0 = g_previewRowEdge[h];
+            int y1 = g_previewRowEdge[h + 1];
+
+            /* 遍历缩略图的每一列 */
+            for (int c = 0; c < PREVIEW_COLS; c++)
+            {
+                int x0 = g_previewColEdge[c];
+                int x1 = g_previewColEdge[c + 1];
+
+                /* 计算当前区域是否存在障碍物 */
+                preview->grid[h][c] =
+                    (unsigned char)PreviewBlockFilled(
+                        &map,
+                        x0, x1,
+                        y0, y1
+                    );
+            }
+        }
+    }
+
+    /* 所有地图缓存生成完成 */
+    g_previewReady = 1;
+}
+
+/*
+ * 功能：根据缓存绘制地图缩略图
+ *
+ * x、y：缩略图区域左上角坐标
+ * preview：当前地图的缩略图缓存
+ * selected：当前地图是否被选中
+ */
+static void RenderMapPreview(
+    int x,
+    int y,
+    const MapPreviewCache *preview,
+    int selected)
+{
+    if (preview == NULL)
+    {
+        return;
+    }
+
+    /* 空地颜色 */
     const WORD emptyColor = 0;
 
-    /* 缩略图内容占的字符行数：6 半格 = 3 行 */
+    /* 缩略图实际占用的字符行数 */
     const int rows = (PREVIEW_HALF_ROWS + 1) / 2;
 
-    /* 居中偏移：左右各空 1 列，上下各空 1 行 */
-    const int offsetX = (PREVIEW_WIDTH - PREVIEW_COLS) / 2;
-    const int offsetY = (PREVIEW_HEIGHT - rows) / 2;
+    /* 计算居中偏移 */
+    const int offsetX =
+        (PREVIEW_WIDTH - PREVIEW_COLS) / 2;
 
-    /* 先把整个 14×5 的预览区清成黑底空格，换地图时不残留 */
+    const int offsetY =
+        (PREVIEW_HEIGHT - rows) / 2;
+
+    /* 清空预览区域，避免残留 */
     for (int r = 0; r < PREVIEW_HEIGHT; r++)
     {
         for (int c = 0; c < PREVIEW_WIDTH; c++)
         {
             SetColor(emptyColor);
+
             PutText(x + c, y + r, L" ");
         }
     }
 
 #if PREVIEW_USE_HALF_BLOCK
-    /* 墙的颜色：选中亮绿，未选中亮灰 */
+
+    /* 选中亮绿，未选中亮灰 */
     WORD wallColor = selected
-        ? (FOREGROUND_GREEN | FOREGROUND_INTENSITY)
-        : (FOREGROUND_RED | FOREGROUND_GREEN | FOREGROUND_BLUE | FOREGROUND_INTENSITY);
+        ? (FOREGROUND_GREEN |
+           FOREGROUND_INTENSITY)
+        : (FOREGROUND_RED |
+           FOREGROUND_GREEN |
+           FOREGROUND_BLUE |
+           FOREGROUND_INTENSITY);
 
-    /* 先采样成 6 行 × 12 列的半格网格：1 = 有墙，0 = 空地 */
-    int grid[PREVIEW_HALF_ROWS][PREVIEW_COLS];
-
-    for (int h = 0; h < PREVIEW_HALF_ROWS; h++)
-    {
-        /* 纵向用边界表，保证通道和障碍各自落在独立的半格里 */
-        int y0 = g_previewRowEdge[h];
-        int y1 = g_previewRowEdge[h + 1];
-
-        for (int c = 0; c < PREVIEW_COLS; c++)
-        {
-            /* 横向用边界表，保证细墙和横档之间能留出空格 */
-            int x0 = g_previewColEdge[c];
-            int x1 = g_previewColEdge[c + 1];
-
-            grid[h][c] = PreviewBlockFilled(map, x0, x1, y0, y1);
-        }
-    }
-
-    /* 每两个半格拼成一个字符：top = 上半格，bot = 下半格 */
+    /* 每两个半格合并成一个字符 */
     for (int r = 0; r < rows; r++)
     {
         int topRow = r * 2;
@@ -712,68 +778,87 @@ static void RenderMapPreview(int x, int y,
 
         for (int c = 0; c < PREVIEW_COLS; c++)
         {
-            int top = grid[topRow][c];
-            int bot = (botRow < PREVIEW_HALF_ROWS) ? grid[botRow][c] : 0;
+            /* 直接读取缓存 */
+            int top = preview->grid[topRow][c];
+
+            int bot = (botRow < PREVIEW_HALF_ROWS)
+                ? preview->grid[botRow][c]
+                : 0;
 
             const wchar_t *ch;
 
             if (top && bot)
             {
-                ch = L"█";              /* 上下都是墙：实心方块 */
+                ch = L"█";
             }
             else if (top)
             {
-                ch = L"▀";              /* 只有上半是墙 */
+                ch = L"▀";
             }
             else if (bot)
             {
-                ch = L"▄";              /* 只有下半是墙 */
+                ch = L"▄";
             }
             else
             {
-                ch = L" ";              /* 空地 */
+                ch = L" ";
             }
 
-            SetColor((top || bot) ? wallColor : emptyColor);
-            PutText(x + offsetX + c, y + offsetY + r, ch);
+            /* 根据选中状态设置颜色 */
+            SetColor((top || bot)
+                     ? wallColor
+                     : emptyColor);
+
+            PutText(
+                x + offsetX + c,
+                y + offsetY + r,
+                ch
+            );
         }
     }
+
 #else
-    /* 兼容方案：12 列 × 3 行整格色块，同样居中 */
-    /* 色块版本：选中亮绿、未选中亮灰 */
+
+    /* 兼容模式：使用背景色块绘制 */
     WORD wallBg = selected
-        ? (BACKGROUND_GREEN | BACKGROUND_INTENSITY)
-        : (BACKGROUND_RED | BACKGROUND_GREEN | BACKGROUND_BLUE | BACKGROUND_INTENSITY);
+        ? (BACKGROUND_GREEN |
+           BACKGROUND_INTENSITY)
+        : (BACKGROUND_RED |
+           BACKGROUND_GREEN |
+           BACKGROUND_BLUE |
+           BACKGROUND_INTENSITY);
 
     for (int r = 0; r < rows; r++)
     {
-        /* 每个字符行对应边界表里的两段 */
-        int y0 = g_previewRowEdge[r * 2];
-        int y1 = g_previewRowEdge[r * 2 + 2];
+        int topRow = r * 2;
+        int botRow = r * 2 + 1;
 
         for (int c = 0; c < PREVIEW_COLS; c++)
         {
-            int x0 = g_previewColEdge[c];
-            int x1 = g_previewColEdge[c + 1];
+            /* 直接读取缓存 */
+            int top = preview->grid[topRow][c];
 
-            if (PreviewBlockFilled(map, x0, x1, y0, y1))
-            {
-                SetColor(wallBg);       /* 有墙 */
-            }
-            else
-            {
-                SetColor(emptyColor);   /* 空地 */
-            }
+            int bot = (botRow < PREVIEW_HALF_ROWS)
+                ? preview->grid[botRow][c]
+                : 0;
 
-            PutText(x + offsetX + c, y + offsetY + r, L" ");
+            SetColor((top || bot)
+                     ? wallBg
+                     : emptyColor);
+
+            PutText(
+                x + offsetX + c,
+                y + offsetY + r,
+                L" "
+            );
         }
     }
+
 #endif
 
     /* 恢复默认颜色 */
     SetColor(7);
 }
-
 
 /*
  * 功能：绘制单张地图卡片
@@ -800,11 +885,9 @@ static void RenderMapCard(int index)
     /* 设置卡片颜色 */
     WORD color = selected ? 10 : 7;
 
-    /* 创建地图结构体 */
-    GameMap map;
-
-    /* 初始化真实地图数据 */
-    InitMap(&map, (MapMode)index);
+    /* 获取当前地图的缩略图缓存 */
+    const MapPreviewCache *preview =
+        &g_mapPreviews[index];
 
     /* 保存地图标题 */
     wchar_t title[64];
@@ -843,11 +926,11 @@ static void RenderMapCard(int index)
                 L"|");
     }
 
-    /* 绘制真实地图缩略图 */
+    /* 使用缓存绘制地图缩略图 */
     RenderMapPreview(
         x + 1,
         y + 2,
-        &map,
+        preview,
         selected
     );
 
@@ -858,7 +941,7 @@ static void RenderMapCard(int index)
 
     PutText(x, y + 7, L"|              |");
 
-    if (map.canWrap)
+    if (preview->canWrap)
     {
         PutText(x + 4, y + 7, L"允许穿墙");
     }
@@ -1318,6 +1401,9 @@ SettingResult SettingRun(int *mapIndex, int *level,
 {
     if (mapIndex == NULL || level == NULL)
         return SETTING_CANCEL;
+
+    /* 初始化地图预览缓存 */
+    InitMapPreviewCache();
 
     // 默认选择第一张地图和第三档速度
     g_selectedMap = 0;
