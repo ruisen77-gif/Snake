@@ -1,4 +1,35 @@
+# 编译产物
 *.exe
 *.o
+*.obj
+*.out
+*.pdb
+*.ilk
+*.d
+
+# 构建目录
+build/
+bin/
+Debug/
+Release/
+
+# 游戏排行榜数据
 rank_*.dat
 rank_*.dat.tmp
+SNK*.tmp
+
+# 日志与临时文件
+*.log
+*.tmp
+*.bak
+*~
+
+# VS Code 个人插件配置
+.vscode/settings.json
+
+# Windows 系统文件
+Thumbs.db
+Desktop.ini
+
+# macOS 系统文件
+.DS_Store
