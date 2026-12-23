@@ -391,7 +391,6 @@ static void DrawGameOverPanel(
     );
 }
 
-// >>> [新增]///
 // 功能：绘制游戏胜利信息面板
 // 说明：显示最终分数、蛇身长度和当前地图
 //      不负责重新开始游戏或返回主菜单
@@ -728,7 +727,6 @@ static void DrawStateBanner(
 
         case STATE_WIN:
         {
-            // >>> [新增]///
             // 绘制普通大小的亮绿色胜利标题
             PutTextCenter(
                 frame,
