@@ -1,6 +1,54 @@
 #include "input.h"
 #include <windows.h>
 
+/* ================= 窗口焦点检测 ================= */
+
+/*
+ * 功能：判断当前游戏控制台是否处于前台
+ *
+ * 返回1：允许接收键盘输入
+ * 返回0：禁止接收键盘输入
+ */
+static int IsGameWindowActive(void)
+{
+    /* 获取当前控制台窗口句柄 */
+    HWND hwnd = GetConsoleWindow();
+
+    /* 获取当前前台窗口句柄 */
+    HWND foreground = GetForegroundWindow();
+
+    /* 前台窗口暂时不存在 */
+    if (foreground == NULL)
+    {
+        return 0;
+    }
+
+    /*
+     * 部分现代终端使用伪控制台，
+     * 无法通过传统控制台句柄判断焦点。
+     * 此时保留原有键盘输入能力。
+     */
+    if (hwnd == NULL || !IsWindowVisible(hwnd))
+    {
+        return 1;
+    }
+
+    /* 控制台窗口已经最小化 */
+    if (IsIconic(hwnd))
+    {
+        return 0;
+    }
+
+    /* 判断前台窗口是否为当前游戏窗口 */
+    if (GetAncestor(foreground, GA_ROOT) !=
+        GetAncestor(hwnd, GA_ROOT))
+    {
+        return 0;
+    }
+
+    return 1;
+}
+
 // GetAsyncKeyState：异步检测键盘，非阻塞！
  
 static int IsKeyPressed(int vkCode)
@@ -79,17 +127,64 @@ static InputKey ReadKey(void)
     return INPUT_NONE;
 }
 
-//获取按键输入：只在按键刚按下那一瞬间返回一次（为了防止暂停、确认这类按键被连续触发）
+/* ================= 获取键盘输入 ================= */
+
+/*
+ * 功能：获取当前有效的键盘输入
+ *
+ * 1. 检测游戏窗口是否处于前台
+ * 2. 防止后台窗口响应键盘操作
+ * 3. 防止长按按键重复触发
+ * 4. 防止切回游戏时误触按键
+ */
 InputKey GetInput(void)
 {
-    static InputKey last = INPUT_NONE;  //上次的按键状态
-    InputKey now = ReadKey();           //现在读取到的按键
-    InputKey ret = INPUT_NONE;          //准备返回的结果，默认没按键
+    /* 保存上一次按键状态 */
+    static InputKey last = INPUT_NONE;
+
+    /* 记录上一次窗口是否处于前台 */
+    static int wasActive = 1;
+
+    /* 默认不返回任何按键 */
+    InputKey ret = INPUT_NONE;
+
+    /* 获取当前窗口状态 */
+    int active = IsGameWindowActive();
+
+    /* 1. 游戏窗口失去焦点 */
+    if (!active)
+    {
+        wasActive = 0;
+
+        last = INPUT_NONE;
+
+        return INPUT_NONE;
+    }
+
+    /* 2. 获取当前按键状态 */
+    InputKey now = ReadKey();
+
+    /* 3. 刚刚切回游戏窗口 */
+    if (!wasActive)
+    {
+        /* 同步当前按键状态 */
+        last = now;
+
+        wasActive = 1;
+
+        /* 忽略切回窗口时已经按住的按键 */
+        return INPUT_NONE;
+    }
+
+    /* 4. 判断按键状态是否发生变化 */
     if (now != last)
     {
         ret = now;
     }
-    last = now;                         //更新上一次状态，供下次参考
+
+    /* 5. 保存当前按键状态 */
+    last = now;
+
     return ret;
 }
 
