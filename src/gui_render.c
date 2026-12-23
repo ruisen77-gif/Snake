@@ -18,6 +18,78 @@ static void Cell(HDC dc, int x, int y, COLORREF color)
                 GUI_CELL, GUI_CELL, color);
 }
 
+/* 绘制蛇头眼睛，根据移动方向调整眼睛位置 */
+static void DrawSnakeEyes(HDC dc, const Snake *snake)
+{
+    if (!snake || !snake->head)
+    {
+        return;
+    }
+
+    /* 将蛇头的地图坐标转换为像素坐标 */
+    int x = GUI_PAD + snake->head->x * GUI_CELL;
+    int y = GUI_PAD + snake->head->y * GUI_CELL;
+
+    /* 眼睛颜色 */
+    const COLORREF eyeWhite = RGB(255, 255, 255);
+    const COLORREF pupil = RGB(15, 25, 30);
+
+    /* 两只眼睛的相对位置 */
+    int x1, y1;
+    int x2, y2;
+
+    /* 瞳孔相对于眼睛的偏移 */
+    int dx, dy;
+
+    switch (snake->direction)
+    {
+        case UP:
+            x1 = 3;  y1 = 3;
+            x2 = 12; y2 = 3;
+            dx = 1;
+            dy = 0;
+            break;
+
+        case DOWN:
+            x1 = 3;  y1 = 12;
+            x2 = 12; y2 = 12;
+            dx = 1;
+            dy = 2;
+            break;
+
+        case LEFT:
+            x1 = 3; y1 = 3;
+            x2 = 3; y2 = 12;
+            dx = 0;
+            dy = 1;
+            break;
+
+        case RIGHT:
+            x1 = 12; y1 = 3;
+            x2 = 12; y2 = 12;
+            dx = 2;
+            dy = 1;
+            break;
+
+        default:
+            return;
+    }
+
+    /* 绘制两个白色眼球 */
+    GuiFillRect(dc, x + x1, y + y1,
+                5, 5, eyeWhite);
+
+    GuiFillRect(dc, x + x2, y + y2,
+                5, 5, eyeWhite);
+
+    /* 绘制两个黑色瞳孔 */
+    GuiFillRect(dc, x + x1 + dx, y + y1 + dy,
+                3, 3, pupil);
+
+    GuiFillRect(dc, x + x2 + dx, y + y2 + dy,
+                3, 3, pupil);
+}
+
 static void Board(HDC dc, const Game *g)
 {
     GuiFillRect(dc, GUI_PAD-1, GUI_PAD-1, GUI_BOARD_W+2, GUI_BOARD_H+2,
@@ -33,9 +105,20 @@ static void Board(HDC dc, const Game *g)
     if (g->redMs > 0)
         Cell(dc,g->red.x,g->red.y,RGB(231,72,86));
 
-    /* 蛇头沿用亮绿，蛇身沿用深绿。 */
-    for (const SnakeNode *p=g->snake.head; p; p=p->next)
-        Cell(dc,p->x,p->y,p==g->snake.head ? RGB(22,198,12) : RGB(19,161,14));
+    /* 绘制蛇头与蛇身 */
+    for (const SnakeNode *p = g->snake.head;
+         p;
+         p = p->next)
+    {
+        COLORREF color = (p == g->snake.head)
+                         ? RGB(22, 198, 12)
+                         : RGB(19, 161, 14);
+    
+        Cell(dc, p->x, p->y, color);
+    }
+    
+    /* 在蛇头上绘制眼睛 */
+    DrawSnakeEyes(dc, &g->snake);
 }
 
 static void Label(HDC dc,int offset,int y,int width,const wchar_t *s,COLORREF color)
