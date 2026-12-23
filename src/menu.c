@@ -109,7 +109,7 @@ void MenuRender(MenuState State, const wchar_t *playerName)
     const wchar_t *options[MENU_COUNT] =
     {
         L"开始游戏",
-        g_canContinue ? L"继续游戏" : L"继续（无）",
+        L"继续游戏",
         L"玩法说明",
         L"查看排行榜",
         L"修改名称",
