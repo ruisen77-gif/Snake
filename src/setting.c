@@ -566,34 +566,75 @@ static void RenderSettingRank(void)
 
 /* ================= 地图卡片绘制 ================= */
 
+/* ================= 缩略图采样 ================= */
+
 /*
- * 功能：判断缩略图中的一个区域
- * 是否包含实际地图中的障碍物
- *
- * px：缩略图横坐标
- * py：缩略图纵坐标
+ * 半格字符开关
+ * 1：用 ▀ ▄ █ 画 12 列 × 6 半格（3 个字符行），内容居中在 14×5 的预览区
+ * 0：兼容方案，12 列 × 3 行整格色块，同样居中
+ *    机房字体把 ▀ ▄ █ 当全角渲染、预览错位时改回 0
  */
-static int PreviewHasObstacle(const GameMap *map,
-                              int px, int py)
+#ifndef PREVIEW_USE_HALF_BLOCK
+#define PREVIEW_USE_HALF_BLOCK 1
+#endif
+
+/*
+ * 缩略图采样网格：12 列 × 6 半格
+ * 内容占 12 列 × 3 行，放进 14 列 × 5 行的预览区，
+ * 左右各留 1 列、上下各留 1 行 → 正好居中。
+ */
+#define PREVIEW_COLS      12
+#define PREVIEW_HALF_ROWS 6
+
+/*
+ * 纵向采样边界表（共 PREVIEW_HALF_ROWS + 1 个，上下镜像对称）
+ *   0~3   上部障碍    （双塔的竖墙上段、回廊的上横墙、交错栈道的上竖墙上段）
+ *   4~8   上部障碍    （回廊的竖墙和短桩、交错栈道的横档、四角群岛的上排方块）
+ *   9     中间通道    （双塔、折角回廊中间的缺口，这一行没有墙）
+ *   10    中间通道
+ *   11~15 下部障碍    （回廊的短桩和竖墙、交错栈道的横档和竖墙）
+ *   16~19 下部障碍    （双塔的横墙、回廊的下横墙、交错栈道的下竖墙）
+ */
+static const int g_previewRowEdge[PREVIEW_HALF_ROWS + 1] =
 {
-    int startX, endX;
-    int startY, endY;
+    0, 4, 9, 10, 11, 16, 20
+};
 
-    /* 计算对应的实际地图坐标范围 */
-    startX = px * MAP_WIDTH / PREVIEW_WIDTH;
+/*
+ * 横向采样边界表（共 PREVIEW_COLS + 1 个，左右镜像对称）
+ *
+ * 为什么不用平均分：40 列平均分成 12 列是每列 3.33 格，
+ * 地图里的墙只有 1 格厚，平均分时细墙和相邻的横档会被分进同一列，
+ * 缩略图里就粘成一整块（交错栈道的立柱和横档之间没有空隙）。
+ * 这里按各张地图的立柱、横档位置取对称边界：
+ *   0~6    左边界空白 + 回廊外侧立柱
+ *   7~8    四角群岛左块左半 + 交错栈道左侧立柱
+ *   9~11   双塔立柱 + 交错栈道的空档（保证立柱和横档之间留出空格）
+ *   12~14  交错栈道左横档
+ *   15~16  折角回廊左侧短桩
+ *   17~19  交错栈道的立柱
+ *   右侧 6 列与左侧镜像
+ */
+static const int g_previewColEdge[PREVIEW_COLS + 1] =
+{
+    0, 7, 9, 12, 15, 17, 20, 23, 25, 28, 31, 33, 40
+};
 
-    endX = (px + 1) * MAP_WIDTH / PREVIEW_WIDTH;
-
-    startY = py * MAP_HEIGHT / PREVIEW_HEIGHT;
-
-    endY = (py + 1) * MAP_HEIGHT / PREVIEW_HEIGHT;
-
-    /* 遍历对应区域 */
+/*
+ * 功能：判断一个采样块里是否有墙
+ *
+ * 说明：只要采样块里有一个障碍物就算墙。
+ *      地图里的墙只有一格厚，按覆盖率取阈值会把细墙直接丢掉，
+ *      缩略图就会缺墙，和地图对不上。
+ */
+static int PreviewBlockFilled(const GameMap *map,
+                              int startX, int endX,
+                              int startY, int endY)
+{
     for (int y = startY; y < endY; y++)
     {
         for (int x = startX; x < endX; x++)
         {
-            /* 区域中存在障碍物 */
             if (IsObstacle(map, x, y))
             {
                 return 1;
@@ -601,52 +642,138 @@ static int PreviewHasObstacle(const GameMap *map,
         }
     }
 
-    /* 当前区域没有障碍物 */
     return 0;
 }
 
 /*
  * 功能：绘制地图缩略图
  *
- * x、y：缩略图左上角坐标
- * map：实际地图数据
+ * x、y：缩略图区域左上角坐标（14 列 × 5 行的区域）
+ * map：真实地图数据
  * selected：当前地图是否被选中
+ *
+ * 说明：内容为 12 列 × 3 行，在 14×5 区域里居中（左右各空 1 列、上下各空 1 行）；
+ *      选中亮绿、未选中亮灰；只读取地图数据，不修改任何障碍物坐标。
  */
 static void RenderMapPreview(int x, int y,
                              const GameMap *map,
                              int selected)
 {
-    /* 空地颜色：黑色背景 */
-    WORD emptyColor = 7;
+    /* 空地：黑底空格 */
+    const WORD emptyColor = 0;
 
-    /* 障碍物颜色 */
-    WORD obstacleColor = selected
-        ? BACKGROUND_GREEN
-        : BACKGROUND_INTENSITY;
+    /* 缩略图内容占的字符行数：6 半格 = 3 行 */
+    const int rows = (PREVIEW_HALF_ROWS + 1) / 2;
 
-    /* 遍历缩略图 */
-    for (int py = 0; py < PREVIEW_HEIGHT; py++)
+    /* 居中偏移：左右各空 1 列，上下各空 1 行 */
+    const int offsetX = (PREVIEW_WIDTH - PREVIEW_COLS) / 2;
+    const int offsetY = (PREVIEW_HEIGHT - rows) / 2;
+
+    /* 先把整个 14×5 的预览区清成黑底空格，换地图时不残留 */
+    for (int r = 0; r < PREVIEW_HEIGHT; r++)
     {
-        for (int px = 0; px < PREVIEW_WIDTH; px++)
+        for (int c = 0; c < PREVIEW_WIDTH; c++)
         {
-            /* 判断该区域是否包含障碍物 */
-            if (PreviewHasObstacle(map, px, py))
+            SetColor(emptyColor);
+            PutText(x + c, y + r, L" ");
+        }
+    }
+
+#if PREVIEW_USE_HALF_BLOCK
+    /* 墙的颜色：选中亮绿，未选中亮灰 */
+    WORD wallColor = selected
+        ? (FOREGROUND_GREEN | FOREGROUND_INTENSITY)
+        : (FOREGROUND_RED | FOREGROUND_GREEN | FOREGROUND_BLUE | FOREGROUND_INTENSITY);
+
+    /* 先采样成 6 行 × 12 列的半格网格：1 = 有墙，0 = 空地 */
+    int grid[PREVIEW_HALF_ROWS][PREVIEW_COLS];
+
+    for (int h = 0; h < PREVIEW_HALF_ROWS; h++)
+    {
+        /* 纵向用边界表，保证通道和障碍各自落在独立的半格里 */
+        int y0 = g_previewRowEdge[h];
+        int y1 = g_previewRowEdge[h + 1];
+
+        for (int c = 0; c < PREVIEW_COLS; c++)
+        {
+            /* 横向用边界表，保证细墙和横档之间能留出空格 */
+            int x0 = g_previewColEdge[c];
+            int x1 = g_previewColEdge[c + 1];
+
+            grid[h][c] = PreviewBlockFilled(map, x0, x1, y0, y1);
+        }
+    }
+
+    /* 每两个半格拼成一个字符：top = 上半格，bot = 下半格 */
+    for (int r = 0; r < rows; r++)
+    {
+        int topRow = r * 2;
+        int botRow = r * 2 + 1;
+
+        for (int c = 0; c < PREVIEW_COLS; c++)
+        {
+            int top = grid[topRow][c];
+            int bot = (botRow < PREVIEW_HALF_ROWS) ? grid[botRow][c] : 0;
+
+            const wchar_t *ch;
+
+            if (top && bot)
             {
-                SetColor(obstacleColor);
+                ch = L"█";              /* 上下都是墙：实心方块 */
+            }
+            else if (top)
+            {
+                ch = L"▀";              /* 只有上半是墙 */
+            }
+            else if (bot)
+            {
+                ch = L"▄";              /* 只有下半是墙 */
             }
             else
             {
-                SetColor(emptyColor);
+                ch = L" ";              /* 空地 */
             }
 
-            /* 使用带背景颜色的空格绘制 */
-            PutText(x + px, y + py, L" ");
+            SetColor((top || bot) ? wallColor : emptyColor);
+            PutText(x + offsetX + c, y + offsetY + r, ch);
         }
     }
+#else
+    /* 兼容方案：12 列 × 3 行整格色块，同样居中 */
+    /* 色块版本：选中亮绿、未选中亮灰 */
+    WORD wallBg = selected
+        ? (BACKGROUND_GREEN | BACKGROUND_INTENSITY)
+        : (BACKGROUND_RED | BACKGROUND_GREEN | BACKGROUND_BLUE | BACKGROUND_INTENSITY);
+
+    for (int r = 0; r < rows; r++)
+    {
+        /* 每个字符行对应边界表里的两段 */
+        int y0 = g_previewRowEdge[r * 2];
+        int y1 = g_previewRowEdge[r * 2 + 2];
+
+        for (int c = 0; c < PREVIEW_COLS; c++)
+        {
+            int x0 = g_previewColEdge[c];
+            int x1 = g_previewColEdge[c + 1];
+
+            if (PreviewBlockFilled(map, x0, x1, y0, y1))
+            {
+                SetColor(wallBg);       /* 有墙 */
+            }
+            else
+            {
+                SetColor(emptyColor);   /* 空地 */
+            }
+
+            PutText(x + offsetX + c, y + offsetY + r, L" ");
+        }
+    }
+#endif
 
     /* 恢复默认颜色 */
     SetColor(7);
 }
+
 
 /*
  * 功能：绘制单张地图卡片
