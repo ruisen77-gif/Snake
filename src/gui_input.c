@@ -42,9 +42,6 @@ static InputKey TranslateKey(WPARAM k)
         case VK_SPACE: return INPUT_PAUSE;
         case VK_RETURN: return INPUT_CONFIRM;
         case VK_ESCAPE: return INPUT_EXIT;
-        case VK_F2: return INPUT_ZOOM_OUT;
-        case VK_F3: return INPUT_ZOOM_IN;
-        case VK_F4: return INPUT_AUTO;
         case VK_F5: return INPUT_SOUND;
     }
     if (k >= '1' && k <= '5') return (InputKey)(INPUT_LEVEL_1 + k - '1');
