@@ -315,10 +315,33 @@ static void PlayRound(
         /* 更新计时基准 */
         lastTick = now;
 
+        /* 获取键盘输入，同时维护按键状态 */
+        InputKey key = GetInput();
+
+        /* ================= 自动暂停 ================= */
+
+        /* 判断游戏窗口是否失去焦点 */
+        if (!IsGameWindowActive())
+        {
+            /* 只有正在运行的游戏才需要自动暂停 */
+            if (game->state == STATE_PLAYING)
+            {
+                /* 切换到暂停状态 */
+                game->state = STATE_PAUSED;
+            
+                /* 绘制暂停界面 */
+                DrawFrame(game, playerName);
+            }
+        
+            /* 重置蛇身移动计时 */
+            lastMove = now;
+        
+            /* 跳过本次游戏更新 */
+            continue;
+        }
+
         /* 更新红色食物倒计时 */
         TickBonus(game, elapsed);
-
-        InputKey key = GetInput();
 
         /* F5切换音效 */
         HandleSound(key);
@@ -354,9 +377,11 @@ static void PlayRound(
             /* 更新游戏画面 */
             DrawFrame(game, playerName);
         
-            /* 重置移动时间 */
+            /* 重置移动时间和倒计时时间基准 */
             lastMove = GetTickCount();
-        
+                    
+            lastTick = lastMove;
+                    
             continue;
         }
 

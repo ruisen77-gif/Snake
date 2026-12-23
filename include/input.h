@@ -39,7 +39,15 @@
         SHORT x;              // 控制台列坐标
         SHORT y;              // 控制台行坐标
     } MouseInput;
-   
+
+/*
+ * 判断游戏窗口是否处于前台
+ *
+ * 返回1：允许接收游戏输入
+ * 返回0：游戏窗口失去焦点
+ */
+int IsGameWindowActive(void);    
+
 InputKey GetInput(void);
 
 // 获取鼠标输入
