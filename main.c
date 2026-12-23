@@ -578,9 +578,6 @@ static void RunGame(Game *game, RankTable *ranks,
         *turned = 0;
     }
 
-    /* 加载当前地图排行榜 */
-    RankLoad(ranks, RankFileForMap(mode));
-
     /* ================= 游戏循环 ================= */
 
     while (game->snake.head != NULL)
@@ -611,11 +608,55 @@ static void RunGame(Game *game, RankTable *ranks,
             SoundPlay(SOUND_GAMEOVER);
         }
 
-        /* 保存本局成绩 */
-        RankAdd(ranks, playerName, game->score);
+        /* 获取当前地图排行榜文件名 */
+        const wchar_t *rankFile = RankFileForMap(mode);
 
-        RankSave(ranks, RankFileForMap(mode));
+        /* 加载最新排行榜 */
+        RankLoadResult result = RankLoad(ranks, rankFile);
 
+        /* 判断排行榜读取状态 */
+        if (result == RANK_LOAD_OK ||
+            result == RANK_LOAD_NOT_FOUND)
+        {
+            /* 添加本局成绩 */
+            RankAdd(ranks, playerName, game->score);
+        
+            /* 保存排行榜 */
+            if (!RankSave(ranks, rankFile))
+            {
+                MessageBoxW(
+                    NULL,
+                    L"排行榜保存失败！\n"
+                    L"请检查文件权限或磁盘空间。\n"
+                    L"本局成绩未保存。",
+                    L"贪吃蛇 - 保存失败",
+                    MB_OK | MB_ICONWARNING
+                );
+            }
+        }
+        else if (result == RANK_LOAD_CORRUPT)
+        {
+            MessageBoxW(
+                NULL,
+                L"检测到排行榜文件损坏！\n"
+                L"为保护原有数据，已停止写入。\n"
+                L"本局成绩未保存。",
+                L"贪吃蛇 - 数据异常",
+                MB_OK | MB_ICONWARNING
+            );
+        }
+        else
+        {
+            MessageBoxW(
+                NULL,
+                L"无法读取排行榜文件！\n"
+                L"请检查文件权限。\n"
+                L"本局成绩未保存。",
+                L"贪吃蛇 - 读取失败",
+                MB_OK | MB_ICONWARNING
+            );
+        }
+        
         /* 绘制游戏结束界面 */
         DrawFrame(game, playerName);
 

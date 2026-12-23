@@ -5,6 +5,8 @@
 #include <wchar.h>
 #include <windows.h>
 #include "console.h"
+#include <errno.h>
+#include <io.h>
 
 // 六张地图各自的排行榜存档文件
 // 前两个文件名保持不变，兼容旧版排行榜数据
@@ -46,16 +48,15 @@ const wchar_t *RankMapName(int mapType)
     return g_rankNames[mapType];
 }
 
-void RankInit(RankTable *rt)//初始化排行榜
+/* 初始化排行榜 */
+void RankInit(RankTable *rt)
 {
-    rt->valid_num = 0;
-    //遍历数组，初始化每一条记录
-    for (int i = 0;i < RANK_MAX;i++)
-    {
-        rt->data[i].name[0] = L'\0';
-        rt->data[i].score = 0;
-    }
-}    
+    if (rt == NULL)
+        return;
+
+    /* 清空整个排行榜结构体 */
+    memset(rt, 0, sizeof(*rt));
+}
 
 //冒泡排序
 static void RankSort(RankTable *rt)
@@ -105,65 +106,187 @@ void RankAdd(RankTable *rt, const wchar_t *playername, int score)
     RankSort(rt);
 }
 
-// 从文件读取排行榜；文件不存在、格式不对或内容损坏时，初始化成空榜
-void RankLoad(RankTable *rt, const wchar_t *filename)
+/* 检查排行榜数据是否合法 */
+static int IsRankValid(const RankTable *rt)
 {
-    if (rt == NULL || filename == NULL)
-        return;
+    if (rt == NULL)
+        return 0;
 
-    // 二进制读模式，_wfopen 支持宽字符文件名
-    FILE *fp = _wfopen(filename, L"rb");
-    if (fp == NULL)
+    /* 检查有效记录数量 */
+    if (rt->valid_num < 0 ||
+        rt->valid_num > RANK_MAX)
     {
-        // 第一次运行时文件不存在，当成空榜处理
-        RankInit(rt);
-        return;
+        return 0;
     }
 
-    // 先读有效记录条数
-    if (fread(&rt->valid_num, sizeof(int), 1, fp) != 1)
-    {
-        fclose(fp);
-        RankInit(rt);
-        return;
-    }
-
-    // 条数必须落在合法范围，否则判定文件损坏
-    if (rt->valid_num < 0 || rt->valid_num > RANK_MAX)
-    {
-        fclose(fp);
-        RankInit(rt);
-        return;
-    }
-
-    // 读取整张表；读取条数不足说明文件不完整
-    if (fread(rt->data, sizeof(RankItem), RANK_MAX, fp) != RANK_MAX)
-    {
-        fclose(fp);
-        RankInit(rt);
-        return;
-    }
-    fclose(fp);
-
-    // 给每个名字兜底补结束符，防止旧数据没有 '\0' 导致越界
     for (int i = 0; i < rt->valid_num; i++)
-        rt->data[i].name[NAME_LEN - 1] = L'\0';
+    {
+        /* 分数不能为负数 */
+        if (rt->data[i].score < 0)
+            return 0;
+
+        /* 玩家名称不能为空 */
+        if (rt->data[i].name[0] == L'\0')
+            return 0;
+
+        /* 名称必须存在结束符 */
+        if (wmemchr(rt->data[i].name,
+                    L'\0',
+                    NAME_LEN) == NULL)
+        {
+            return 0;
+        }
+
+        /* 排行榜必须按照分数降序排列 */
+        if (i > 0 &&
+            rt->data[i - 1].score < rt->data[i].score)
+        {
+            return 0;
+        }
+    }
+
+    return 1;
 }
 
-// 把排行榜保存到文件
-void RankSave(const RankTable *rt, const wchar_t *filename)
+/* 从文件加载排行榜 */
+RankLoadResult RankLoad(RankTable *rt,
+                        const wchar_t *filename)
+{
+    if (rt == NULL)
+        return RANK_LOAD_ERROR;
+
+    /* 默认初始化为空榜 */
+    RankInit(rt);
+
+    if (filename == NULL)
+        return RANK_LOAD_ERROR;
+
+    /* 打开排行榜文件 */
+    FILE *fp = _wfopen(filename, L"rb");
+
+    if (fp == NULL)
+    {
+        /* 首次运行，文件尚未创建 */
+        if (errno == ENOENT)
+            return RANK_LOAD_NOT_FOUND;
+
+        /* 其他文件打开错误 */
+        return RANK_LOAD_ERROR;
+    }
+
+    /* 使用临时结构体读取数据 */
+    RankTable temp = {0};
+
+    /* 读取有效记录数量和完整排行榜 */
+    int readOK =
+        fread(&temp.valid_num, sizeof(int), 1, fp) == 1 &&
+        fread(temp.data, sizeof(RankItem),
+              RANK_MAX, fp) == RANK_MAX;
+
+    /* 检查文件是否存在多余数据 */
+    int extra = readOK ? fgetc(fp) : EOF;
+
+    /* 检查读取过程中是否出现错误 */
+    int readError = ferror(fp);
+
+    if (fclose(fp) != 0 || readError)
+        return RANK_LOAD_ERROR;
+
+    /* 检查文件完整性 */
+    if (!readOK || extra != EOF)
+        return RANK_LOAD_CORRUPT;
+
+    /* 检查排行榜内容是否合法 */
+    if (!IsRankValid(&temp))
+        return RANK_LOAD_CORRUPT;
+
+    /* 全部检查通过后更新排行榜 */
+    *rt = temp;
+
+    return RANK_LOAD_OK;
+}
+
+/* 安全保存排行榜 */
+int RankSave(const RankTable *rt,
+             const wchar_t *filename)
 {
     if (rt == NULL || filename == NULL)
-        return;
+        return 0;
 
-    // 二进制写模式，宽字符文件名
-    FILE *fp = _wfopen(filename, L"wb");
+    /* 保存前再次检查数据 */
+    if (!IsRankValid(rt))
+        return 0;
+
+    wchar_t tempFile[MAX_PATH];
+
+    /* 在当前目录创建唯一的临时文件 */
+    if (GetTempFileNameW(L".", L"SNK",
+                         0, tempFile) == 0)
+    {
+        return 0;
+    }
+
+    FILE *fp = _wfopen(tempFile, L"wb");
+
     if (fp == NULL)
-        return;
+    {
+        DeleteFileW(tempFile);
+        return 0;
+    }
 
-    fwrite(&rt->valid_num, sizeof(int), 1, fp);         // 写入有效条数
-    fwrite(rt->data, sizeof(RankItem), RANK_MAX, fp);   // 写入整张表
-    fclose(fp);
+    int success = 1;
+
+    /* 写入有效记录数量 */
+    if (fwrite(&rt->valid_num,
+               sizeof(int), 1, fp) != 1)
+    {
+        success = 0;
+    }
+
+    /* 写入全部排行榜记录 */
+    if (success &&
+        fwrite(rt->data, sizeof(RankItem),
+               RANK_MAX, fp) != RANK_MAX)
+    {
+        success = 0;
+    }
+
+    /* 刷新C语言文件缓冲区 */
+    if (success && fflush(fp) != 0)
+    {
+        success = 0;
+    }
+
+    /* 将数据提交到磁盘 */
+    if (success && _commit(_fileno(fp)) != 0)
+    {
+        success = 0;
+    }
+
+    /* 无论是否成功，都必须关闭文件 */
+    if (fclose(fp) != 0)
+    {
+        success = 0;
+    }
+
+    /* 写入失败，删除临时文件 */
+    if (!success)
+    {
+        DeleteFileW(tempFile);
+        return 0;
+    }
+
+    /* 使用临时文件替换原排行榜 */
+    if (!MoveFileExW(tempFile,
+                     filename,
+                     MOVEFILE_REPLACE_EXISTING |
+                     MOVEFILE_WRITE_THROUGH))
+    {
+        DeleteFileW(tempFile);
+        return 0;
+    }
+
+    return 1;
 }
 
 /* ================= 排行榜界面配置 ================= */
