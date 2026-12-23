@@ -1,6 +1,8 @@
 #include "rank.h"
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+#include <wchar.h>
 #include <windows.h>
 #include "console.h"
 
@@ -26,9 +28,6 @@ static const wchar_t *g_rankNames[RANK_MAP_COUNT] =
     L"折角回廊",
     L"交错栈道"
 };
-
-#define RANK_NAME_COL   12           // 名字列固定显示宽度（按列算，不是字符数）
-#define RANK_BAR_COLS   37           // 分隔线显示宽度
 
 // 根据地图类型返回存档文件名
 const wchar_t *RankFileForMap(int mapType)
@@ -146,7 +145,7 @@ void RankLoad(RankTable *rt, const wchar_t *filename)
     }
     fclose(fp);
 
-    // 【新增】给每个名字兜底补结束符，防止旧数据没有 '\0' 导致越界
+    // 给每个名字兜底补结束符，防止旧数据没有 '\0' 导致越界
     for (int i = 0; i < rt->valid_num; i++)
         rt->data[i].name[NAME_LEN - 1] = L'\0';
 }
@@ -167,153 +166,337 @@ void RankSave(const RankTable *rt, const wchar_t *filename)
     fclose(fp);
 }
 
+/* ================= 排行榜界面配置 ================= */
 
-// 计算宽字符串在屏幕上占的列数：ASCII 1 列，汉字等 2 列
-static int TextCols(const wchar_t *s)
+/* 排行榜外框尺寸（列 × 行） */
+#define RANK_BOX_W      46
+#define RANK_BOX_H      21
+
+/* 内容区宽度（去掉左右边框） */
+#define RANK_INNER_W    (RANK_BOX_W - 2)
+
+/* 各列相对边框左边的起始列，保证排名、名字、分数固定列对齐 */
+#define RANK_COL_RANK   3
+#define RANK_COL_NAME   10
+#define RANK_COL_SCORE  38
+#define RANK_NAME_W     20
+#define RANK_SCORE_W    6
+
+/* 界面配色（Windows 控制台前景色属性） */
+#define RANK_C_TITLE    (FOREGROUND_GREEN | FOREGROUND_BLUE | FOREGROUND_INTENSITY)                     /* 亮青色 */
+#define RANK_C_MAP      (FOREGROUND_RED | FOREGROUND_GREEN | FOREGROUND_INTENSITY)                     /* 黄色 */
+#define RANK_C_BORDER   (FOREGROUND_RED | FOREGROUND_GREEN | FOREGROUND_BLUE)                          /* 灰白色 */
+#define RANK_C_TEXT     (FOREGROUND_RED | FOREGROUND_GREEN | FOREGROUND_BLUE)                          /* 灰白色 */
+#define RANK_C_HINT     (FOREGROUND_RED | FOREGROUND_GREEN | FOREGROUND_INTENSITY)                     /* 黄色 */
+#define RANK_C_FIRST    (FOREGROUND_RED | FOREGROUND_GREEN | FOREGROUND_INTENSITY)                     /* 第一名：金黄色 */
+#define RANK_C_SECOND   (FOREGROUND_RED | FOREGROUND_GREEN | FOREGROUND_BLUE | FOREGROUND_INTENSITY)   /* 第二名：亮白色 */
+#define RANK_C_THIRD    (FOREGROUND_RED | FOREGROUND_GREEN)                                            /* 第三名：暗黄色 */
+#define RANK_C_NORMAL   (FOREGROUND_RED | FOREGROUND_GREEN | FOREGROUND_BLUE)                          /* 其他成绩：灰白色 */
+#define RANK_C_EMPTY    (FOREGROUND_INTENSITY)                                                         /* 空白排名：深灰色 */
+
+/* 离屏缓冲区：整屏画完一次性输出，切换地图不会闪屏 */
+static CHAR_INFO *g_rankBuffer = NULL;
+static int g_rankBufW = 0;
+static int g_rankBufH = 0;
+
+/*
+ * 字符在控制台里占用的列数
+ * ASCII、箭头等占 1 列；汉字和全角符号占 2 列
+ */
+static int RankCharWidth(wchar_t ch)
+{
+    if (ch >= 0x4e00)      /* CJK 统一汉字 */
+        return 2;
+    if (ch >= 0xff00)      /* 全角符号，例如 ： */
+        return 2;
+    return 1;
+}
+
+/* 计算字符串占用的显示列数 */
+static int RankTextCols(const wchar_t *s)
 {
     int cols = 0;
-    for (int i = 0; s[i]; ++i)
-        cols += (s[i] >= 0x4e00) ? 2 : 1;   // 常用汉字起始码位，够本项目使用
+    if (s == NULL)
+        return 0;
+    for (int i = 0; s[i] != L'\0'; i++)
+        cols += RankCharWidth(s[i]);
     return cols;
 }
 
-// 把字符串按显示宽度右补空格，凑成固定列宽，保证上下对齐
-static void PadRight(wchar_t *dst, int cap, const wchar_t *src, int width)
+/* 按窗口大小创建或调整离屏缓冲区 */
+static int RankResizeBuffer(int width, int height)
 {
-    int n = 0;                       // 已写入的字符数
-    int used = 0;                    // 已占用的显示列数
+    CHAR_INFO *newBuffer;
 
-    // 逐个拷贝字符，同时累计显示列数，超出目标宽度就停
-    for (int i = 0; src[i] && n < cap - 1; ++i)
+    if (width <= 0 || height <= 0)
+        return 0;
+
+    /* 防止整数溢出 */
+    if ((size_t)width > ((size_t)-1) / (size_t)height / sizeof(CHAR_INFO))
+        return 0;
+
+    newBuffer = (CHAR_INFO *)malloc((size_t)width * height * sizeof(CHAR_INFO));
+    if (newBuffer == NULL)
+        return 0;
+
+    free(g_rankBuffer);
+    g_rankBuffer = newBuffer;
+    g_rankBufW = width;
+    g_rankBufH = height;
+    return 1;
+}
+
+/* 把整个缓冲区清成黑底空格 */
+static void RankClearBuffer(void)
+{
+    for (int i = 0; i < g_rankBufW * g_rankBufH; i++)
     {
-        int step = (src[i] >= 0x4e00) ? 2 : 1;  // 汉字占 2 列
-        if (used + step > width)     // 再加一个字符就超宽，直接截断
+        g_rankBuffer[i].Char.UnicodeChar = L' ';
+        g_rankBuffer[i].Attributes = RANK_C_TEXT;
+    }
+}
+
+/* 往缓冲区写一个字符，汉字占两列时把后一格补成空格 */
+static void RankPutChar(int x, int y, wchar_t ch, WORD color)
+{
+    if (g_rankBuffer == NULL)
+        return;
+    if (x < 0 || x >= g_rankBufW || y < 0 || y >= g_rankBufH)
+        return;
+
+    g_rankBuffer[y * g_rankBufW + x].Char.UnicodeChar = ch;
+    g_rankBuffer[y * g_rankBufW + x].Attributes = color;
+
+    if (RankCharWidth(ch) == 2 && x + 1 < g_rankBufW)
+    {
+        g_rankBuffer[y * g_rankBufW + x + 1].Char.UnicodeChar = L' ';
+        g_rankBuffer[y * g_rankBufW + x + 1].Attributes = color;
+    }
+}
+
+/* 往缓冲区写一段文字，自动处理汉字宽度 */
+static void RankPutText(int x, int y, const wchar_t *s, WORD color)
+{
+    int cx = x;
+
+    if (s == NULL)
+        return;
+
+    for (int i = 0; s[i] != L'\0'; i++)
+    {
+        int w = RankCharWidth(s[i]);
+        if (cx + w > g_rankBufW)
+            break;
+        RankPutChar(cx, y, s[i], color);
+        cx += w;
+    }
+}
+
+/* 在边框内部水平居中输出一行文字 */
+static void RankPutCentered(int boxX, int y, const wchar_t *s, WORD color)
+{
+    int cols = RankTextCols(s);
+    int start = boxX + 1 + (RANK_INNER_W > cols ? (RANK_INNER_W - cols) / 2 : 0);
+    RankPutText(start, y, s, color);
+}
+
+/* 画一条横向边框（+---...+） */
+static void RankDrawDivider(int boxX, int y, WORD color)
+{
+    wchar_t line[RANK_BOX_W + 1];
+
+    line[0] = L'+';
+    for (int i = 1; i < RANK_BOX_W - 1; i++)
+        line[i] = L'-';
+    line[RANK_BOX_W - 1] = L'+';
+    line[RANK_BOX_W] = L'\0';
+
+    RankPutText(boxX, y, line, color);
+}
+
+/*
+ * 把玩家名字整理成固定显示宽度
+ * 超出名字列宽度的中文会被截断，右侧补空格，
+ * 保证分数永远从固定列开始，不会被长名字或中文挤歪
+ */
+static void RankFormatName(wchar_t *dst, int cap, const wchar_t *src)
+{
+    int used = 0;
+    int n = 0;
+
+    if (dst == NULL || cap <= 0)
+        return;
+
+    dst[0] = L'\0';
+    if (src == NULL)
+        src = L"";
+
+    for (int i = 0; src[i] != L'\0' && n < cap - 1; i++)
+    {
+        int w = RankCharWidth(src[i]);
+        if (used + w > RANK_NAME_W)   /* 再放一个字符就压到分数列，直接截断 */
             break;
         dst[n++] = src[i];
-        used += step;
+        used += w;
     }
 
-    // 不足宽度的部分用空格补齐，保证后面分数的列位置固定
-    while (used < width && n < cap - 1)
+    while (used < RANK_NAME_W && n < cap - 1)
     {
         dst[n++] = L' ';
-        ++used;
+        used++;
     }
-    dst[n] = L'\0';                  // 手动补宽字符结束符
+    dst[n] = L'\0';
 }
 
-// 在可视区的第 y 行水平居中输出一行文字
-// 与 menu.c 的 CenterLine 逻辑一致：先算显示宽度，再算起始列
-static void CenterLine(HANDLE out, SMALL_RECT view, int y, const wchar_t *line)
+/* 名次对应的前景色 */
+static WORD RankColorForIndex(int index)
 {
-    int width = view.Right - view.Left + 1; // 可视区总列数
-    int cols = TextCols(line);              // 本行占用列数
-    int left;                               // 居中后的起始列
-    COORD pos;
-    DWORD written;
-
-    if (y > view.Bottom)                    // 超出可视区就不画
-        return;
-    if (y == view.Bottom)                   // 最后一行留一格，避免触发滚屏
-        --width;
-
-    // 计算居中起点列，文字比可视区还宽时从最左边开始
-    left = view.Left + (width > cols ? (width - cols) / 2 : 0);
-
-    pos.X = (SHORT)left;
-    pos.Y = (SHORT)y;
-    if (SetConsoleCursorPosition(out, pos)) // 定位到起始列
-        WriteConsoleW(out, line, (DWORD)wcslen(line), &written, NULL);  // 整行写出
+    if (index == 0)
+        return RANK_C_FIRST;
+    if (index == 1)
+        return RANK_C_SECOND;
+    if (index == 2)
+        return RANK_C_THIRD;
+    return RANK_C_NORMAL;
 }
 
-// 拼一行成绩：名次 + 名字（定宽）+ 分数（右对齐）
-static void BuildRow(wchar_t *dst, int cap, int rank, const wchar_t *name, int score)
-{
-    wchar_t nameCell[64];            // 定宽的名字单元格
-
-    // 名字先补齐到固定列宽，保证分数列对齐
-    PadRight(nameCell, 64, name, RANK_NAME_COL);
-
-    // 名次占 2 列，名字列固定宽，分数右对齐 5 列
-    swprintf(dst, cap, L"%2d   %ls %5d", rank, nameCell, score);
-}
-
-// 在控制台居中渲染排行榜
-// mapType 只用于显示标题和提示，不参与数据读取
+/*
+ * 在控制台居中渲染排行榜
+ * mapType 只用于显示地图名称，不参与数据读取
+ */
 void RankRender(const RankTable *rt, int mapType)
 {
-    HANDLE out;                      // 标准输出句柄
-    CONSOLE_SCREEN_BUFFER_INFO info; // 控制台缓冲区信息
-    SMALL_RECT view;                 // 当前可视区
-    const wchar_t *mapName;          // 当前地图名称
-    const wchar_t *bar;              // 分隔线
-    wchar_t line[128];               // 单行文本缓冲
-    int height;                      // 可视区总行数
-    int top;                         // 整个界面的起始行
-    int y;                           // 当前绘制行
-    int i;                           // 循环变量
+    HANDLE out;                          // 标准输出句柄
+    CONSOLE_SCREEN_BUFFER_INFO info;     // 控制台缓冲区信息
+    SMALL_RECT target;                   // 输出目标区域
+    COORD bufSize;                       // 缓冲区大小
+    COORD bufPos = {0, 0};               // 缓冲区起点
+    int viewW;                           // 窗口可视宽度
+    int viewH;                           // 窗口可视高度
+    int boxX;                            // 边框左上角列
+    int boxY;                            // 边框左上角行
+    const wchar_t *mapName;              // 当前地图名称
+    wchar_t line[128];                   // 单行文本缓冲
+    wchar_t nameCell[64];                // 定宽的名字单元格
+    int valid;                           // 有效记录条数
+    int i;
 
     if (rt == NULL)
         return;
 
     out = GetStdHandle(STD_OUTPUT_HANDLE);
-
-    // 先清屏，画面整体重画，和 MenuRender 的做法一致
-    ClearScreen();
-
-    // 取当前可视区，所有居中计算都以它为准
     if (!GetConsoleScreenBufferInfo(out, &info))
         return;
-    view = info.srWindow;
 
-    // 整个界面共 19 行，垂直方向居中
-    height = view.Bottom - view.Top + 1;
-    top = view.Top + (height > 19 ? (height - 19) / 2 : 0);
+    target = info.srWindow;
+    viewW = target.Right - target.Left + 1;
+    viewH = target.Bottom - target.Top + 1;
+    if (viewW <= 0 || viewH <= 0)
+        return;
 
-    // 取地图名，非法类型给个兜底文字，避免标题出现空
+    /* 整个窗口先清成黑底，再在离屏缓冲区里画，一次输出不闪屏 */
+    if (!RankResizeBuffer(viewW, viewH))
+        return;
+    RankClearBuffer();
+
+    /* 整个排行榜在窗口里水平、垂直居中 */
+    boxX = (viewW - RANK_BOX_W) / 2;
+    boxY = (viewH - RANK_BOX_H) / 2;
+    if (boxX < 0)
+        boxX = 0;
+    if (boxY < 0)
+        boxY = 0;
+
+    /* 地图名兜底，避免标题出现空 */
     mapName = RankMapName(mapType);
     if (mapName == NULL)
         mapName = L"未知地图";
 
-    bar = L"=====================================";
-    y = top;
-
-    // 第 1~3 行：上边框 + 标题（带地图名） + 上边框
-    CenterLine(out, view, y++, bar);
-    swprintf(line, 128, L"排 行 榜  TOP10  —  %ls", mapName);
-    CenterLine(out, view, y++, line);
-    CenterLine(out, view, y++, bar);
-
-    // 第 4 行：空行
-    ++y;
-
-    // 第 5~6 行：表头 + 分隔线
+    /* 先画左右竖边框，后面画分隔线时交点会覆盖成 '+' */
+    for (i = 1; i < RANK_BOX_H - 1; i++)
     {
-        wchar_t nameCell[64];        // 表头的名字列，同样按固定宽度排版
-        PadRight(nameCell, 64, L"玩家名称", RANK_NAME_COL);
-        swprintf(line, 128, L"%2ls   %ls %5ls", L"排名", nameCell, L"分数");
-        CenterLine(out, view, y++, line);
+        RankPutChar(boxX, boxY + i, L'|', RANK_C_BORDER);
+        RankPutChar(boxX + RANK_BOX_W - 1, boxY + i, L'|', RANK_C_BORDER);
     }
-    CenterLine(out, view, y++, L"-----------------------------");
 
-    // 第 7~16 行：固定 10 条记录，不足的用 ------ 占位
-    for (i = 0; i < RANK_MAX; ++i)
+    /* 第 0 行：上边框 */
+    RankDrawDivider(boxX, boxY, RANK_C_BORDER);
+
+    /* 第 1 行：标题（亮青色） */
+    RankPutCentered(boxX, boxY + 1, L"排 行 榜  TOP 10", RANK_C_TITLE);
+
+    /* 第 2 行：分隔线 */
+    RankDrawDivider(boxX, boxY + 2, RANK_C_BORDER);
+
+    /* 第 3 行：当前地图名称（黄色） */
+    swprintf(line, 128, L"当前地图：%ls", mapName);
+    RankPutCentered(boxX, boxY + 3, line, RANK_C_MAP);
+
+    /* 第 4 行：分隔线 */
+    RankDrawDivider(boxX, boxY + 4, RANK_C_BORDER);
+
+    /* 第 5 行：表头（排名 / 玩家名称 / 分数固定列） */
+    RankPutText(boxX + RANK_COL_RANK, boxY + 5, L"排名", RANK_C_TEXT);
+    RankPutText(boxX + RANK_COL_NAME, boxY + 5, L"玩家名称", RANK_C_TEXT);
+    RankPutText(boxX + RANK_COL_SCORE + 2, boxY + 5, L"分数", RANK_C_TEXT);
+
+    /* 第 6 行：分隔线 */
+    RankDrawDivider(boxX, boxY + 6, RANK_C_BORDER);
+
+    /* 有效条数做一次兜底限制，防止异常数据越界 */
+    valid = rt->valid_num;
+    if (valid < 0)
+        valid = 0;
+    if (valid > RANK_MAX)
+        valid = RANK_MAX;
+
+    /* 第 7~16 行：固定 10 条记录，空白名次用深灰色占位 */
+    for (i = 0; i < RANK_MAX; i++)
     {
-        if (i < rt->valid_num)
+        int y = boxY + 7 + i;
+
+        if (i < valid)
         {
-            // 有效记录：显示真实名字和分数
-            BuildRow(line, 128, i + 1, rt->data[i].name, rt->data[i].score);
+            WORD color = RankColorForIndex(i);
+
+            /* 名次（固定列） */
+            swprintf(line, 128, L"%2d", i + 1);
+            RankPutText(boxX + RANK_COL_RANK + 1, y, line, color);
+
+            /* 玩家名称（截断到固定列宽，中文不会压到分数列） */
+            RankFormatName(nameCell, 64, rt->data[i].name);
+            RankPutText(boxX + RANK_COL_NAME, y, nameCell, color);
+
+            /* 分数（固定列右对齐） */
+            swprintf(line, 128, L"%6d", rt->data[i].score);
+            RankPutText(boxX + RANK_COL_SCORE, y, line, color);
         }
         else
         {
-            // 空位：统一显示占位符，保持行数固定，界面不跳动
-            BuildRow(line, 128, i + 1, L"------", 0);
+            /* 空位：名次、占位符全部用深灰色 */
+            swprintf(line, 128, L"%2d", i + 1);
+            RankPutText(boxX + RANK_COL_RANK + 1, y, line, RANK_C_EMPTY);
+            RankPutText(boxX + RANK_COL_NAME, y, L"----------", RANK_C_EMPTY);
+            RankPutText(boxX + RANK_COL_SCORE, y, L"     -", RANK_C_EMPTY);
         }
-        CenterLine(out, view, y++, line);
     }
 
-    // 第 17~19 行：空行 + 下边框 + 操作提示
-    ++y;
-    CenterLine(out, view, y++, bar);
-    CenterLine(out, view, y++, L"↑↓ 切换地图    ENTER / ESC 返回主菜单");
+    /* 第 17 行：数据区下边框 */
+    RankDrawDivider(boxX, boxY + 17, RANK_C_BORDER);
+
+    /* 第 18~19 行：操作提示（黄色） */
+    RankPutCentered(boxX, boxY + 18,
+                    L"↑↓/W S 切换地图   Enter/Esc 返回主菜单",
+                    RANK_C_HINT);
+    RankPutCentered(boxX, boxY + 19,
+                    L"F2 缩小  F3 放大  F4 自动缩放  F5 音效开关",
+                    RANK_C_HINT);
+
+    /* 第 20 行：下边框 */
+    RankDrawDivider(boxX, boxY + RANK_BOX_H - 1, RANK_C_BORDER);
+
+    /* 整个窗口一次性刷到控制台，切换地图不闪屏 */
+    bufSize.X = (SHORT)viewW;
+    bufSize.Y = (SHORT)viewH;
+    WriteConsoleOutputW(out, g_rankBuffer, bufSize, bufPos, &target);
 }

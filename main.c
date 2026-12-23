@@ -429,6 +429,13 @@ static void ShowRank(RankTable *ranks)
         if (key == INPUT_CONFIRM || key == INPUT_EXIT)
             return;
 
+        /* F5 切换音效开关 */
+        if (HandleSound(key))
+        {
+            RankRender(ranks, mode);
+            continue;
+        }
+
         /* 上方向键：切换到上一张地图 */
         if (key == INPUT_UP)
         {
@@ -442,18 +449,22 @@ static void ShowRank(RankTable *ranks)
         }
         else
         {
-            /* 窗口尺寸变化时重新绘制 */
+            /* 窗口尺寸变化或缩放时重新绘制 */
             if (HandleZoom(key) || DisplayChanged())
                 RankRender(ranks, mode);
 
             continue;
         }
 
+        /* 切换地图播放一次切换音效 */
+        SoundPlay(SOUND_MENU_MOVE);
+
         /* 加载并显示切换后的排行榜 */
         RankLoad(ranks, RankFileForMap(mode));
         RankRender(ranks, mode);
     }
 }
+
 
 /*
  * 功能：确认是否放弃当前游戏进度
