@@ -5,28 +5,37 @@
 #include "console.h"
 #include "sound.h"
 
-static int menuDrawn = 0;
 static int g_confirmed = 0;     //是否按下了确认
 
 /* 是否存在可继续的游戏 */
 static int g_canContinue = 0;
+/* 菜单是否已完整绘制过，用于避免切选项时闪屏 */
+static int g_menuDrawn = 0;
+/* 上次绘制时的窗口区域 */
+static SMALL_RECT g_menuView = {0};
 
 /* 设置继续游戏选项状态 */
 void MenuSetCanContinue(int enabled)
 {
-    g_canContinue = enabled != 0;
+    int value = enabled != 0;
 
-    /* 清除菜单绘制缓存 */
-    menuDrawn = 0;
+    /* 可用状态变化时强制整屏重绘 */
+    if (g_canContinue != value)
+    {
+        g_canContinue = value;
+        g_menuDrawn = 0;
+    }
 }
+
 
  //初始化菜单
 void MenuInit(MenuState *State)
 {
     *State = MENU_START;    
-    menuDrawn = 0;
     g_confirmed = 0;
-}              
+    g_menuDrawn = 0;   /* 进入菜单时强制整屏重绘 */
+}
+             
 
 /* 按控制台显示列居中。菜单中的汉字占两列，ASCII 占一列。 */
 static void CenterLine(HANDLE out, SMALL_RECT view, int y, const wchar_t *line)
@@ -48,45 +57,53 @@ static void CenterLine(HANDLE out, SMALL_RECT view, int y, const wchar_t *line)
         WriteConsoleW(out, line, count, &written, NULL);
 }
 
+/* 【新增】计算宽字符串占用的显示列数：ASCII 1 列，中文和全角符号 2 列 */
+static int WideCols(const wchar_t *s)
+{
+    int cols = 0;
+    for (int i = 0; s != NULL && s[i] != L'\0'; i++)
+        cols += (s[i] >= 0x4e00 || s[i] >= 0xff00) ? 2 : 1;
+    return cols;
+}
+
+/* 【新增】在指定坐标写一段带颜色的文字 */
+static void PutColoredAt(HANDLE out, int x, int y, const wchar_t *s, WORD color)
+{
+    COORD pos = {(SHORT)x, (SHORT)y};
+    DWORD written;
+
+    if (s == NULL || s[0] == L'\0')
+        return;
+
+    SetConsoleTextAttribute(out, color);
+    if (SetConsoleCursorPosition(out, pos))
+        WriteConsoleW(out, s, (DWORD)wcslen(s), &written, NULL);
+}
+
+/* 【新增】带颜色按显示列居中输出一行 */
+static void CenterLineColored(HANDLE out, SMALL_RECT view, int y,
+                              const wchar_t *line, WORD color)
+{
+    int width = view.Right - view.Left + 1;
+    int cols = WideCols(line);
+
+    if (y < view.Top || y > view.Bottom)
+        return;
+    if (y == view.Bottom)
+        --width;
+    if (width < cols)
+        cols = width;
+
+    PutColoredAt(out, view.Left + (width > cols ? (width - cols) / 2 : 0),
+                 y, line, color);
+}
+
 void MenuRender(MenuState State, const wchar_t *playerName)
 {
-    static COORD marker;
     HANDLE out = GetStdHandle(STD_OUTPUT_HANDLE);
-    DWORD written;
-    /* 上下移动时只改箭头，不清屏。 */
-    if (menuDrawn)
-    {
-        int i;
-        for (i = 0; i < MENU_COUNT; ++i)
-        {
-            COORD pos = {marker.X, (SHORT)(marker.Y + i)};
-            if (!WriteConsoleOutputCharacterW(out, State == (MenuState)i ? L">" : L" ",
-                                              1, pos, &written) || written != 1)
-                break;
-        }
-        if (i == MENU_COUNT) return;
-    }
-
-    menuDrawn = 0;
-    
-    ClearScreen();
-    
     CONSOLE_SCREEN_BUFFER_INFO info;
-    
-    if (!GetConsoleScreenBufferInfo(out, &info)) return;
-    
-    SMALL_RECT view = info.srWindow;
-    
-    int width = view.Right - view.Left + 1;
-    int height = view.Bottom - view.Top + 1;
-    
-    /* 菜单总高度，包括标题、选项、分隔线和操作提示 */
-    int total = MENU_COUNT + 8;
-
-    /* 根据窗口高度计算菜单垂直居中的起始位置 */
-    int top = view.Top + (height > total ?
-                      (height - total) / 2 : 0);    
-    
+    SMALL_RECT view;
+    int width, height, total, top, bottom;
     const wchar_t *bar = L"=====================================";
     /* 菜单选项顺序必须与MenuState枚举保持一致 */
     const wchar_t *options[MENU_COUNT] =
@@ -98,60 +115,98 @@ void MenuRender(MenuState State, const wchar_t *playerName)
         L"修改名称",
         L"退出游戏"
     };
-    
-    CenterLine(out, view, top, bar);
-    
-    CenterLine(out, view, top + 1, L"SNAKE EVOLUTION");
-    
-    CenterLine(out, view, top + 2, bar);
 
-    /* 创建缓冲区，用于存放玩家名称显示文字 */
-    wchar_t playerInfo[64];
-   
-    // 玩家名称空指针保护
-    if (playerName != NULL)
+    /* 统一配色：标题亮青、普通文字灰白、选中亮绿、禁用深灰、提示黄色 */
+    const WORD C_TITLE    = FOREGROUND_GREEN | FOREGROUND_BLUE | FOREGROUND_INTENSITY;
+    const WORD C_NORMAL   = FOREGROUND_RED | FOREGROUND_GREEN | FOREGROUND_BLUE;
+    const WORD C_SELECT   = FOREGROUND_GREEN | FOREGROUND_INTENSITY;
+    const WORD C_DISABLED = FOREGROUND_INTENSITY;
+    const WORD C_HINT     = FOREGROUND_RED | FOREGROUND_GREEN | FOREGROUND_INTENSITY;
+    const WORD C_NAME     = FOREGROUND_GREEN | FOREGROUND_INTENSITY;
+
+    if (!GetConsoleScreenBufferInfo(out, &info))
+        return;
+
+    view = info.srWindow;
+
+    /* 只有第一次进入或窗口尺寸变化时才清屏；
+       方向键切换只原位覆盖文字，避免整屏闪烁 */
+    if (!g_menuDrawn ||
+        g_menuView.Left != view.Left || g_menuView.Top != view.Top ||
+        g_menuView.Right != view.Right || g_menuView.Bottom != view.Bottom)
     {
-        swprintf(playerInfo, 64, L"当前玩家：%ls", playerName);
+        ClearScreen();
+        g_menuView = view;
+        g_menuDrawn = 1;
     }
-    else
+
+    width = view.Right - view.Left + 1;
+    height = view.Bottom - view.Top + 1;
+
+
+    /* 菜单总高度，包括标题、选项、分隔线和操作提示 */
+    total = MENU_COUNT + 8;
+
+    /* 根据窗口高度计算菜单垂直居中的起始位置 */
+    top = view.Top + (height > total ? (height - total) / 2 : 0);
+
+    /* 标题：与名称输入界面保持相同的分隔线 + 英文标题风格，亮青色 */
+    CenterLineColored(out, view, top, bar, C_TITLE);
+    CenterLineColored(out, view, top + 1, L"SNAKE EVOLUTION", C_TITLE);
+    CenterLineColored(out, view, top + 2, bar, C_TITLE);
+
+    /* 当前玩家：提示文字灰白，玩家名称亮绿 */
     {
-        swprintf(playerInfo, 64, L"当前玩家：未命名");
+        const wchar_t *label = L"当前玩家：";
+        const wchar_t *name = (playerName != NULL && playerName[0] != L'\0')
+                              ? playerName : L"未命名";
+        int cols = WideCols(label) + WideCols(name);
+        int start;
+
+        if (width < cols)
+            cols = width;
+        start = view.Left + (width > cols ? (width - cols) / 2 : 0);
+
+        PutColoredAt(out, start, top + 3, label, C_NORMAL);
+        PutColoredAt(out, start + WideCols(label), top + 3, name,
+                     (playerName != NULL && playerName[0] != L'\0')
+                     ? C_NAME : C_DISABLED);
     }
-    
-    /* 在标题下方居中显示当前玩家名称 */
-    CenterLine(out, view, top + 3, playerInfo);
-    
-    for (int i = 0; i < MENU_COUNT; ++i) {
-        CenterLine(out, view, top + 4 + i, options[i]);
+
+    /* 菜单选项：选中项前加 "> " 并用亮绿色，禁用项深灰色 */
+    for (int i = 0; i < MENU_COUNT; ++i)
+    {
+        wchar_t line[128];
+        int disabled = (i == MENU_CONTINUE && !g_canContinue);
+        WORD color = disabled ? C_DISABLED
+                              : (State == (MenuState)i ? C_SELECT : C_NORMAL);
+
+        swprintf(line, 128, L"%ls %ls",
+                 State == (MenuState)i ? L">" : L" ",
+                 options[i]);
+        CenterLineColored(out, view, top + 4 + i, line, color);
     }
-        
+
     /* 根据菜单选项数量计算底部分隔线位置 */
-    int bottom = top + 5 + MENU_COUNT;
+    bottom = top + 5 + MENU_COUNT;
 
-    /* 绘制底部分隔线 */
-    CenterLine(out, view, bottom, bar);
+    /* 底部分隔线：普通边框灰白色 */
+    CenterLineColored(out, view, bottom, bar, C_NORMAL);
 
-    /* 绘制操作提示 */
-    CenterLine(out, view, bottom + 1,
-               L"↑↓ 选择   ENTER 确认   ESC 退出");
+    /* 操作提示：黄色 */
+    CenterLineColored(out, view, bottom + 1,
+                      L"↑↓ 选择   ENTER 确认   ESC 退出", C_HINT);
 
-    /* 绘制缩放功能提示 */
+    /* 缩放和音效提示：黄色 */
     wchar_t hint[80];
-
     if (MultiByteToWideChar(CP_UTF8, 0,
-                            DisplayHint(), -1, hint, 80)) {
-        CenterLine(out, view, bottom + 2, hint);
-    }
+                            DisplayHint(), -1, hint, 80))
+        CenterLineColored(out, view, bottom + 2, hint, C_HINT);
 
-    /* 确保窗口有足够的空间显示全部选项及选择箭头 */
-    if (width >= 16 && height >= 4 + MENU_COUNT) {
-        marker.X = (SHORT)(view.Left + (width >= 16 ? (width - 16) / 2 : 0));
-        marker.Y = (SHORT)(top + 4);
-        COORD pos = {marker.X, (SHORT)(marker.Y + State)};
-        menuDrawn = WriteConsoleOutputCharacterW(out, L">", 1, pos, &written)
-                    && written == 1;
-    }
+    /* 恢复默认颜色，避免颜色残留到后续界面 */
+    SetConsoleTextAttribute(out, C_NORMAL);
 }
+
 
 //输入处理菜单
 void MenuHandleInput(MenuState *State, InputKey key)
@@ -266,7 +321,7 @@ int ChooseSetting(const wchar_t *title, const wchar_t *items[], int count, int d
     if (title == NULL || items == NULL || count <= 0)
         return -1;
 
-    menuDrawn = 0;                   // 本函数会清屏重画，通知主菜单下次必须整屏重绘
+
 
     out = GetStdHandle(STD_OUTPUT_HANDLE);
 
@@ -398,6 +453,7 @@ void ShowHelp(void)
         L"W / A / S / D 或方向键控制蛇身移动",
         L"SPACE 暂停或继续游戏",
         L"ESC 返回主菜单并保留当前进度",
+        L"数字键 1~5：在游戏设置中选择初始速度",
 
         L"",
 
@@ -471,29 +527,30 @@ void ShowHelp(void)
                     break;
                 }
 
-                /* 标题及分隔线：青色 */
-                if (i <= 3 || i == 22)
+                                /* 标题及分隔线：亮青色 */
+                if (i <= 3 || i == 23)
                 {
                     SetConsoleTextAttribute(out, 11);
                 }
 
                 /* 分类标题：亮绿色 */
-                else if (i == 5 || i == 10 || i == 16)
+                else if (i == 5 || i == 11 || i == 17)
                 {
                     SetConsoleTextAttribute(out, 10);
                 }
 
                 /* 红色食物说明：亮红色 */
-                else if (i == 13 || i == 14)
+                else if (i == 14 || i == 15)
                 {
                     SetConsoleTextAttribute(out, 12);
                 }
 
                 /* 快捷键和返回提示：黄色 */
-                else if (i == 21 || i == 23)
+                else if (i == 22 || i == 24)
                 {
                     SetConsoleTextAttribute(out, 14);
                 }
+
 
                 /* 普通说明文字：白色 */
                 else
