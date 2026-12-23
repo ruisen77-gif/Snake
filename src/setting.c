@@ -234,8 +234,22 @@ static void PutText(int x, int y, const wchar_t *str)
 
     for (int i = 0; str[i] != L'\0'; i++)
     {
-        /* ASCII字符占1列，中文字符按2列处理 */
-        int charWidth = (str[i] <= 127) ? 1 : 2;
+        /* 判断字符显示宽度 */
+        int charWidth;
+
+        if (str[i] <= 127 ||
+            str[i] == L'\u2580' ||
+            str[i] == L'\u2584' ||
+            str[i] == L'\u2588')
+        {
+            /* ASCII字符和方块字符 */
+            charWidth = 1;
+        }
+        else
+        {
+            /* 中文字符按双列处理 */
+            charWidth = 2;
+        }
 
         /* 防止文字超出缓冲区 */
         if (drawX + column + charWidth > g_bufferWidth)
@@ -566,297 +580,87 @@ static void RenderSettingRank(void)
 
 /* ================= 地图卡片绘制 ================= */
 
-/* ================= 缩略图采样 ================= */
+/* 14列×5行示意图。# 为墙，. 为空地。用两列一行近似一个正方形。
+ * 仅用于菜单。若 map.c 修改了障碍物布局，同步更新相应模板。 */
+static const char g_previewShape[MAP_COUNT][PREVIEW_HEIGHT][PREVIEW_WIDTH + 1] =
+{
+    [ISLAND] = {
+        "..............",
+        "..###....###..",
+        "..............",
+        "..###....###..",
+        ".............."
+    },
+    [TOWER] = {
+        "..##......##..",
+        "..##.####.##..",
+        "..............",
+        "..##.####.##..",
+        "..##......##.."
+    },
+    [CORRIDOR] = {
+        "####......####",
+        "##...#..#...##",
+        "..............",
+        "##...#..#...##",
+        "####......####"
+    },
+    [CROSSROAD] = {
+        "##.....##.....",
+        "##.###.##.###.",
+        "..............",
+        ".###.##.###.##",
+        ".....##.....##"
+    }
+};
 
-/*
- * 半格字符开关
- * 1：用 ▀ ▄ █ 画 12 列 × 6 半格（3 个字符行），内容居中在 14×5 的预览区
- * 0：兼容方案，12 列 × 3 行整格色块，同样居中
- *    机房字体把 ▀ ▄ █ 当全角渲染、预览错位时改回 0
- */
-#ifndef PREVIEW_USE_HALF_BLOCK
-#define PREVIEW_USE_HALF_BLOCK 1
-#endif
-
-/*
- * 缩略图采样网格：12 列 × 6 半格
- * 内容占 12 列 × 3 行，放进 14 列 × 5 行的预览区，
- * 左右各留 1 列、上下各留 1 行 → 正好居中。
- */
-#define PREVIEW_COLS      12
-#define PREVIEW_HALF_ROWS 6
-
-/* ================= 地图预览缓存 ================= */
-
-/* 单张地图的缩略图数据 */
 typedef struct
 {
-    /* 缩略图障碍物网格：1表示有墙，0表示空地 */
-    unsigned char grid[PREVIEW_HALF_ROWS][PREVIEW_COLS];
-
-    /* 是否允许穿墙 */
+    unsigned char grid[PREVIEW_HEIGHT][PREVIEW_WIDTH];
     int canWrap;
-
 } MapPreviewCache;
 
-/* 六张地图的缩略图缓存 */
 static MapPreviewCache g_mapPreviews[MAP_COUNT];
-
-/* 缓存是否已经初始化 */
 static int g_previewReady = 0;
 
-/*
- * 纵向采样边界表（共 PREVIEW_HALF_ROWS + 1 个，上下镜像对称）
- *   0~3   上部障碍    （双塔的竖墙上段、回廊的上横墙、交错栈道的上竖墙上段）
- *   4~8   上部障碍    （回廊的竖墙和短桩、交错栈道的横档、四角群岛的上排方块）
- *   9     中间通道    （双塔、折角回廊中间的缺口，这一行没有墙）
- *   10    中间通道
- *   11~15 下部障碍    （回廊的短桩和竖墙、交错栈道的横档和竖墙）
- *   16~19 下部障碍    （双塔的横墙、回廊的下横墙、交错栈道的下竖墙）
- */
-static const int g_previewRowEdge[PREVIEW_HALF_ROWS + 1] =
-{
-    0, 4, 9, 10, 11, 16, 20
-};
-
-/*
- * 横向采样边界表（共 PREVIEW_COLS + 1 个，左右镜像对称）
- *
- * 为什么不用平均分：40 列平均分成 12 列是每列 3.33 格，
- * 地图里的墙只有 1 格厚，平均分时细墙和相邻的横档会被分进同一列，
- * 缩略图里就粘成一整块（交错栈道的立柱和横档之间没有空隙）。
- * 这里按各张地图的立柱、横档位置取对称边界：
- *   0~6    左边界空白 + 回廊外侧立柱
- *   7~8    四角群岛左块左半 + 交错栈道左侧立柱
- *   9~11   双塔立柱 + 交错栈道的空档（保证立柱和横档之间留出空格）
- *   12~14  交错栈道左横档
- *   15~16  折角回廊左侧短桩
- *   17~19  交错栈道的立柱
- *   右侧 6 列与左侧镜像
- */
-static const int g_previewColEdge[PREVIEW_COLS + 1] =
-{
-    0, 7, 9, 12, 15, 17, 20, 23, 25, 28, 31, 33, 40
-};
-
-/*
- * 功能：判断一个采样块里是否有墙
- *
- * 说明：只要采样块里有一个障碍物就算墙。
- *      地图里的墙只有一格厚，按覆盖率取阈值会把细墙直接丢掉，
- *      缩略图就会缺墙，和地图对不上。
- */
-static int PreviewBlockFilled(const GameMap *map,
-                              int startX, int endX,
-                              int startY, int endY)
-{
-    for (int y = startY; y < endY; y++)
-    {
-        for (int x = startX; x < endX; x++)
-        {
-            if (IsObstacle(map, x, y))
-            {
-                return 1;
-            }
-        }
-    }
-
-    return 0;
-}
-
-/*
- * 功能：初始化所有地图的缩略图缓存
- * 说明：整个程序运行期间只需要生成一次
- */
 static void InitMapPreviewCache(void)
 {
-    /* 已经生成缓存，直接返回 */
     if (g_previewReady)
-    {
         return;
-    }
 
     GameMap map;
-
-    /* 遍历全部地图 */
-    for (int i = 0; i < MAP_COUNT; i++)
+    for (int i = 0; i < MAP_COUNT; ++i)
     {
-        /* 初始化真实地图 */
         InitMap(&map, (MapMode)i);
-
-        /* 获取当前地图对应的缓存 */
         MapPreviewCache *preview = &g_mapPreviews[i];
-
-        /* 保存穿墙规则 */
         preview->canWrap = map.canWrap;
-
-        /* 遍历缩略图的每一行 */
-        for (int h = 0; h < PREVIEW_HALF_ROWS; h++)
-        {
-            int y0 = g_previewRowEdge[h];
-            int y1 = g_previewRowEdge[h + 1];
-
-            /* 遍历缩略图的每一列 */
-            for (int c = 0; c < PREVIEW_COLS; c++)
-            {
-                int x0 = g_previewColEdge[c];
-                int x1 = g_previewColEdge[c + 1];
-
-                /* 计算当前区域是否存在障碍物 */
-                preview->grid[h][c] =
-                    (unsigned char)PreviewBlockFilled(
-                        &map,
-                        x0, x1,
-                        y0, y1
-                    );
-            }
-        }
+        for (int r = 0; r < PREVIEW_HEIGHT; ++r)
+            for (int c = 0; c < PREVIEW_WIDTH; ++c)
+                preview->grid[r][c] = (g_previewShape[i][r][c] == '#');
     }
-
-    /* 所有地图缓存生成完成 */
     g_previewReady = 1;
 }
 
-/*
- * 功能：根据缓存绘制地图缩略图
- *
- * x、y：缩略图区域左上角坐标
- * preview：当前地图的缩略图缓存
- * selected：当前地图是否被选中
- */
-static void RenderMapPreview(
-    int x,
-    int y,
-    const MapPreviewCache *preview,
-    int selected)
+/* 仅用空格和背景色绘制。每次覆盖整个区域，避免切换时留下旧颜色。 */
+static void RenderMapPreview(int x, int y,
+                             const MapPreviewCache *preview,
+                             int selected)
 {
     if (preview == NULL)
-    {
         return;
-    }
 
-    /* 空地颜色 */
-    const WORD emptyColor = 0;
+    const WORD wallBg = selected
+        ? (BACKGROUND_GREEN | BACKGROUND_INTENSITY)
+        : (BACKGROUND_RED | BACKGROUND_GREEN | BACKGROUND_BLUE);
 
-    /* 缩略图实际占用的字符行数 */
-    const int rows = (PREVIEW_HALF_ROWS + 1) / 2;
-
-    /* 计算居中偏移 */
-    const int offsetX =
-        (PREVIEW_WIDTH - PREVIEW_COLS) / 2;
-
-    const int offsetY =
-        (PREVIEW_HEIGHT - rows) / 2;
-
-    /* 清空预览区域，避免残留 */
-    for (int r = 0; r < PREVIEW_HEIGHT; r++)
+    for (int r = 0; r < PREVIEW_HEIGHT; ++r)
     {
-        for (int c = 0; c < PREVIEW_WIDTH; c++)
+        for (int c = 0; c < PREVIEW_WIDTH; ++c)
         {
-            SetColor(emptyColor);
-
+            SetColor(preview->grid[r][c] ? wallBg : 0);
             PutText(x + c, y + r, L" ");
         }
     }
-
-#if PREVIEW_USE_HALF_BLOCK
-
-    /* 选中亮绿，未选中亮灰 */
-    WORD wallColor = selected
-        ? (FOREGROUND_GREEN |
-           FOREGROUND_INTENSITY)
-        : (FOREGROUND_RED |
-           FOREGROUND_GREEN |
-           FOREGROUND_BLUE |
-           FOREGROUND_INTENSITY);
-
-    /* 每两个半格合并成一个字符 */
-    for (int r = 0; r < rows; r++)
-    {
-        int topRow = r * 2;
-        int botRow = r * 2 + 1;
-
-        for (int c = 0; c < PREVIEW_COLS; c++)
-        {
-            /* 直接读取缓存 */
-            int top = preview->grid[topRow][c];
-
-            int bot = (botRow < PREVIEW_HALF_ROWS)
-                ? preview->grid[botRow][c]
-                : 0;
-
-            const wchar_t *ch;
-
-            if (top && bot)
-            {
-                ch = L"█";
-            }
-            else if (top)
-            {
-                ch = L"▀";
-            }
-            else if (bot)
-            {
-                ch = L"▄";
-            }
-            else
-            {
-                ch = L" ";
-            }
-
-            /* 根据选中状态设置颜色 */
-            SetColor((top || bot)
-                     ? wallColor
-                     : emptyColor);
-
-            PutText(
-                x + offsetX + c,
-                y + offsetY + r,
-                ch
-            );
-        }
-    }
-
-#else
-
-    /* 兼容模式：使用背景色块绘制 */
-    WORD wallBg = selected
-        ? (BACKGROUND_GREEN |
-           BACKGROUND_INTENSITY)
-        : (BACKGROUND_RED |
-           BACKGROUND_GREEN |
-           BACKGROUND_BLUE |
-           BACKGROUND_INTENSITY);
-
-    for (int r = 0; r < rows; r++)
-    {
-        int topRow = r * 2;
-        int botRow = r * 2 + 1;
-
-        for (int c = 0; c < PREVIEW_COLS; c++)
-        {
-            /* 直接读取缓存 */
-            int top = preview->grid[topRow][c];
-
-            int bot = (botRow < PREVIEW_HALF_ROWS)
-                ? preview->grid[botRow][c]
-                : 0;
-
-            SetColor((top || bot)
-                     ? wallBg
-                     : emptyColor);
-
-            PutText(
-                x + offsetX + c,
-                y + offsetY + r,
-                L" "
-            );
-        }
-    }
-
-#endif
-
-    /* 恢复默认颜色 */
     SetColor(7);
 }
 
