@@ -9,7 +9,7 @@
  * 返回1：允许接收键盘输入
  * 返回0：禁止接收键盘输入
  */
-static int IsGameWindowActive(void)
+int IsGameWindowActive(void)
 {
     /* 获取当前控制台窗口句柄 */
     HWND hwnd = GetConsoleWindow();
