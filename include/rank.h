@@ -38,7 +38,6 @@ RankLoadResult RankLoad(RankTable *rt,
 int RankSave(const RankTable *rt,
              const wchar_t *filename);
 
-void RankRender(const RankTable *rt, int mapType);                  //打印渲染排行榜
 const wchar_t *RankFileForMap(int mapType);                         //根据地图类型返回对应存档文件名
 const wchar_t *RankMapName(int mapType);                            //根据地图类型返回显示用的地图名称
 #endif

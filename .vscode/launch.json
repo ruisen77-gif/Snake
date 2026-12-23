@@ -1,24 +1,16 @@
 {
-  "version": "0.2.0",
-  "configurations": [
-    {
-      "name": "C/C++ Runner: Debug Session",
-      "type": "cppdbg",
-      "request": "launch",
-      "args": [],
-      "stopAtEntry": false,
-      "externalConsole": true,
-      "cwd": "c:/Users/arman/Desktop/Snake",
-      "program": "c:/Users/arman/Desktop/Snake/build/Debug/outDebug",
-      "MIMode": "gdb",
-      "miDebuggerPath": "gdb",
-      "setupCommands": [
+    "version": "0.2.0",
+    "configurations": [
         {
-          "description": "Enable pretty-printing for gdb",
-          "text": "-enable-pretty-printing",
-          "ignoreFailures": true
+            "name": "Snake GDI",
+            "type": "cppdbg",
+            "request": "launch",
+            "program": "${workspaceFolder}/Snake.exe",
+            "cwd": "${workspaceFolder}",
+            "preLaunchTask": "Build Snake",
+            "MIMode": "gdb",
+            "miDebuggerPath": "gdb.exe",
+            "externalConsole": false
         }
-      ]
-    }
-  ]
+    ]
 }
