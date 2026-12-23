@@ -10,6 +10,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <time.h>
+#include <wchar.h>
 
 /* 新局初始化成功后再释放旧蛇，取消确认不会丢进度。 */
 static int Start(Game *game,GuiRound *round,MapMode map,int level)
@@ -39,7 +40,11 @@ int WINAPI WinMain(HINSTANCE app,HINSTANCE prev,LPSTR cmd,int show)
     GuiRound round={0};
     MenuState selection=MENU_START;
     int running=1,menu=1,dirty=1;
-    wchar_t name[NAME_LEN]={0};
+    /* 当前玩家名称，允许在主菜单修改 */
+    wchar_t name[NAME_LEN] = {0};
+
+    /* 本局玩家名称，开局后保持不变 */
+    wchar_t roundName[NAME_LEN] = {0};
     int login=GuiReadName(name,NAME_LEN,NAME_INIT);
     if (login!=1) running=0;
     else SoundPlay(SOUND_CONFIRM);
@@ -57,7 +62,15 @@ int WINAPI WinMain(HINSTANCE app,HINSTANCE prev,LPSTR cmd,int show)
                 {
                     if (e.type!=GUI_KEY) continue;
                     if (e.key==INPUT_EXIT) { menu=1; selection=MENU_START; }
-                    else if (e.key==INPUT_CONFIRM) Start(&game,&round,game.map.mode,game.difficulty);
+                    else if (e.key == INPUT_CONFIRM)
+                    {
+                        /* 保留原地图和初始档位，重新开始游戏 */
+                        if (Start(&game, &round,
+                                  game.map.mode, game.difficulty))
+                        {
+                            wcscpy(roundName, name);
+                        }
+                    }
                     else continue;
                 }
                 else
@@ -74,12 +87,26 @@ int WINAPI WinMain(HINSTANCE app,HINSTANCE prev,LPSTR cmd,int show)
                     {
                         MapMode chosen=CLASSIC;
                         int level=DEFAULT_LEVEL;
+                        
                         int action=GuiChooseSettings(&chosen,&level,name);
+                        
+                        
                         if (action<0) running=0;
                         else if (action==1 && (!saved ||
-                            MessageBoxW(GuiWindow(),L"开始新游戏会清除当前进度，确定继续吗？",
-                            L"Snake Evolution",MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2)==IDYES))
-                            menu=!Start(&game,&round,chosen,level);
+                            MessageBoxW(GuiWindow(),
+                            L"开始新游戏会清除当前进度，确定继续吗？",
+                            L"Snake Evolution",
+                            MB_YESNO|MB_ICONQUESTION|
+                            MB_DEFBUTTON2)==IDYES))
+                        {
+                            menu = !Start(&game, &round, chosen, level);
+                                                    
+                            /* 新游戏初始化成功后，锁定本局玩家名称 */
+                            if (!menu)
+                            {
+                                wcscpy(roundName, name);
+                            }
+                        }
                     }
                     else if (selection==MENU_RENAME)
                     {
@@ -100,10 +127,11 @@ int WINAPI WinMain(HINSTANCE app,HINSTANCE prev,LPSTR cmd,int show)
             /* 只在状态切换的这一帧记分，面板重绘、返回、重试均不再写入。 */
             if (a==ROUND_FINISHED)
             {
-                const wchar_t *warning=GuiRecordResult(&game,name);
+                const wchar_t *warning =
+                GuiRecordResult(&game, roundName);
                 if (warning)
                 {
-                    GuiRenderGame(&game,name);
+                    GuiRenderGame(&game, roundName);
                     MessageBoxW(GuiWindow(),warning,L"排行榜",MB_OK|MB_ICONWARNING);
                     GuiInputClear();
                 }
@@ -114,7 +142,7 @@ int WINAPI WinMain(HINSTANCE app,HINSTANCE prev,LPSTR cmd,int show)
         if (running && dirty)
         {
             if (menu) GuiMenuDraw(selection,game.snake.head && game.state==STATE_PAUSED,name);
-            else GuiRenderGame(&game,name);
+            else GuiRenderGame(&game, roundName);
             dirty=0;
         }
         Sleep(10);
