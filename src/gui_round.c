@@ -47,7 +47,11 @@ RoundAction GuiRoundStep(GuiRound *r, Game *g, DWORD now, int active)
     DWORD elapsed = now - r->lastTick;
     r->lastTick = now;
     GuiEvent e;
-    /* 第四步的队列始终优先返回失焦信号，快速切回也不会漏掉。 */
+    
+    /*
+     * 输入队列优先处理窗口失焦事件，
+     * 确保快速切换窗口时仍能自动暂停游戏。
+     */    
     int have = GuiNextEvent(&e);
     if (!active || (have && e.type == GUI_FOCUS_LOST))
     {
